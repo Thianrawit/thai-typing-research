@@ -643,7 +643,7 @@ function computeAnalytics() {
   const sortedWeeks = Array.from(weekBuckets.keys()).sort((a, b) => a - b);
   const learningCurve = sortedWeeks.map((wk) => ({
     week_no: wk,
-    label: wk === 0 ? 'สัปดาห์ 0 (Pre)' : `สัปดาห์ ${wk}`,
+    label: wk === 0 ? 'ครั้งที่ 0 (Pretest)' : `ครั้งที่ ${wk}`,
     meanWpm: roundTo(calcMean(weekBuckets.get(wk).wpms), 2),
     meanAcc: roundTo(calcMean(weekBuckets.get(wk).accs), 2),
   }));
@@ -1005,6 +1005,9 @@ function renderCharts(data) {
       maintainAspectRatio: false,
       interaction: { mode: 'index', intersect: false },
       scales: {
+        x: {
+          title: { display: true, text: 'ครั้งที่ดำเนินการ', font: { weight: 'bold' } },
+        },
         yWpm: {
           type: 'linear',
           position: 'left',
@@ -1425,7 +1428,7 @@ function openStudentSummaryModal(studentId) {
               : 'bg-sky-100 text-sky-700';
         return `
           <tr class="hover:bg-slate-50">
-            <td class="py-2 px-2.5 font-bold text-slate-800 whitespace-nowrap">สัปดาห์ ${escapeHtml(l.week_no)}</td>
+            <td class="py-2 px-2.5 font-bold text-slate-800 whitespace-nowrap">ครั้งที่ ${escapeHtml(l.week_no)}</td>
             <td class="py-2 px-2.5 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${modeCls}">${escapeHtml(modeLabel)}</span></td>
             <td class="py-2 px-2.5 text-right font-mono whitespace-nowrap">${escapeHtml(l.duration_actual_sec)} วิ</td>
             <td class="py-2 px-2.5 text-right font-mono whitespace-nowrap">${escapeHtml(l.correct_chars)}/${escapeHtml(l.error_keystrokes)}/${escapeHtml(l.total_keystrokes)}</td>

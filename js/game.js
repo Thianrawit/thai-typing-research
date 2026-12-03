@@ -410,7 +410,7 @@ function renderRoster() {
   const remSec = session.duration_sec % 60;
   const durText = remSec === 0 ? `${mins} นาที` : `${mins} นาที ${remSec} วินาที`;
 
-  els.rosterSessionBadge.textContent = `สัปดาห์ที่ ${session.week_no} • ${modeLabel}`;
+  els.rosterSessionBadge.textContent = `ครั้งที่ ${session.week_no} • ${modeLabel}`;
   els.rosterDurationLabel.innerHTML = `${icon('clock', 'w-3.5 h-3.5 text-slate-500')}<span>${escapeHtml(durText)}</span>`;
   els.rosterProgressLabel.innerHTML = `${icon('checkCircle', 'w-3.5 h-3.5')}<span>ส่งแล้ว ${completedTotal} / ${students.length} คน</span>`;
   els.rosterStageTitle.textContent = stageMeta.title;
@@ -1127,7 +1127,7 @@ function finishGameplay(actualDurationSec) {
 
   els.summaryStars.innerHTML = renderStarsSvg(starsCount);
   els.summaryStudentLabel.textContent = `เลขที่ ${state.selectedStudent.student_no} — ${state.selectedStudent.full_name}`;
-  els.summaryStageLabel.textContent = `สัปดาห์ที่ ${state.session.week_no} • ${modeLabel} • ${stageMeta.title}`;
+  els.summaryStageLabel.textContent = `ครั้งที่ ${state.session.week_no} • ${modeLabel} • ${stageMeta.title}`;
   els.summaryNetWpm.textContent = formatNumber(payload.p_net_wpm, 2);
   els.summaryGrossWpm.textContent = formatNumber(payload.p_gross_wpm, 2);
   els.summaryAcc.textContent = `${formatNumber(payload.p_accuracy_pct, 2)}%`;

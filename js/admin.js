@@ -54,6 +54,7 @@ const els = {
   heroSessionId: document.getElementById('hero-session-id'),
   heroPin: document.getElementById('hero-pin'),
   btnCopyPin: document.getElementById('btn-copy-pin'),
+  btnEditActive: document.getElementById('btn-edit-active-session'),
   btnCloseActive: document.getElementById('btn-close-active-session'),
   btnDeleteActive: document.getElementById('btn-delete-active-session'),
 
@@ -95,6 +96,23 @@ const els = {
   btnConfirmDeleteStudent: document.getElementById('btn-confirm-delete-student'),
   btnCancelDeleteStudent: document.getElementById('btn-cancel-delete-student'),
 
+  // Edit session modal
+  editSessionModal: document.getElementById('edit-session-modal'),
+  editSessionForm: document.getElementById('edit-session-form'),
+  editSessionIdBadge: document.getElementById('edit-session-id-badge'),
+  editSessionLogNotice: document.getElementById('edit-session-log-notice'),
+  editWeekNo: document.getElementById('edit-week-no'),
+  editSessionDate: document.getElementById('edit-session-date'),
+  editMode: document.getElementById('edit-mode'),
+  editStageId: document.getElementById('edit-stage-id'),
+  editDurationSec: document.getElementById('edit-duration-sec'),
+  editSessionPin: document.getElementById('edit-session-pin'),
+  btnEditRerollPin: document.getElementById('btn-edit-reroll-pin'),
+  editSessionError: document.getElementById('edit-session-error'),
+  btnCloseEditSessionX: document.getElementById('btn-close-edit-session-x'),
+  btnCancelEditSession: document.getElementById('btn-cancel-edit-session'),
+  btnSubmitEditSession: document.getElementById('btn-submit-edit-session'),
+
   // Students manager
   addStudentForm: document.getElementById('add-student-form'),
   inputNewStudentName: document.getElementById('input-new-student-name'),
@@ -128,6 +146,8 @@ const state = {
   pendingDeleteLog: null,
   pendingDeleteSession: null,
   pendingDeleteStudent: null,
+  editingSession: null,
+  editingSessionLogCount: 0,
 };
 
 // ============================================================================
@@ -211,10 +231,14 @@ async function handleCopyButtonFeedback(button, textToCopy, idleHtml) {
 // Form Initialization
 // ============================================================================
 function populateStageDropdown() {
-  els.inputStageId.innerHTML = STAGES.map(
+  const optionsHtml = STAGES.map(
     (s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.title)}</option>`
   ).join('');
+  els.inputStageId.innerHTML = optionsHtml;
   els.inputStageId.value = 'STAGE_1';
+  if (els.editStageId) {
+    els.editStageId.innerHTML = optionsHtml;
+  }
 }
 
 function refreshGeneratedFields() {
@@ -324,7 +348,7 @@ function renderActiveHero() {
   els.activeHero.classList.remove('hidden');
   els.heroStageTitle.textContent = stageMeta.title;
   els.heroSessionMeta.innerHTML = `
-    <span>สัปดาห์ที่ ${escapeHtml(active.week_no)}</span>
+    <span>ครั้งที่ ${escapeHtml(active.week_no)}</span>
     <span>•</span>
     <span>${escapeHtml(modeLabel)}</span>
     <span>•</span>
@@ -361,7 +385,7 @@ function renderLiveMonitor() {
   const statusBadge = session.is_active
     ? `<span class="inline-flex items-center gap-1 text-emerald-700 font-bold"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>กำลังเปิด</span>`
     : `<span class="inline-flex items-center gap-1 text-slate-500 font-bold"><span class="w-2 h-2 rounded-full bg-slate-400"></span>ปิดแล้ว</span>`;
-  els.monitorSessionLabel.innerHTML = `${statusBadge} <span>• สัปดาห์ที่ ${escapeHtml(session.week_no)} (${escapeHtml(modeLabel)}) • ${escapeHtml(stageMeta.shortTitle)} • PIN: ${escapeHtml(session.session_pin)}</span>`;
+  els.monitorSessionLabel.innerHTML = `${statusBadge} <span>• ครั้งที่ ${escapeHtml(session.week_no)} (${escapeHtml(modeLabel)}) • ${escapeHtml(stageMeta.shortTitle)} • PIN: ${escapeHtml(session.session_pin)}</span>`;
 
   const logByStudent = new Map(state.monitoredLogs.map((l) => [l.student_id, l]));
   const submittedCount = state.students.filter((st) => logByStudent.has(st.student_id)).length;
@@ -455,7 +479,7 @@ function renderPastSessionsTable() {
     const tr = document.createElement('tr');
     tr.className = isMonitored ? 'bg-blue-50/60' : 'hover:bg-slate-50';
     tr.innerHTML = `
-      <td class="py-2.5 px-3 font-bold text-slate-800 whitespace-nowrap">สัปดาห์ ${escapeHtml(s.week_no)}</td>
+      <td class="py-2.5 px-3 font-bold text-slate-800 whitespace-nowrap">ครั้งที่ ${escapeHtml(s.week_no)}</td>
       <td class="py-2.5 px-3 text-slate-600 text-xs whitespace-nowrap">${escapeHtml(s.session_date)}</td>
       <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${modeColor}">${escapeHtml(s.mode)}</span></td>
       <td class="py-2.5 px-3 font-medium text-slate-700">${escapeHtml(meta.shortTitle)}</td>
@@ -480,6 +504,10 @@ function renderPastSessionsTable() {
           <button type="button" data-view-session="${escapeHtml(s.session_id)}" class="px-2.5 py-1 rounded-lg text-xs font-bold ${isMonitored ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-blue-100 hover:text-blue-700'} transition">
             ${isMonitored ? 'กำลังดู' : 'ดูผลรอบนี้'}
           </button>
+          <button type="button" data-edit-session="${escapeHtml(s.session_id)}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 hover:bg-blue-600 hover:text-white border border-blue-200 transition">
+            ${icon('pencil', 'w-3.5 h-3.5')}
+            <span>แก้ไขรอบ</span>
+          </button>
           <button type="button" data-toggle-session="${escapeHtml(s.session_id)}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold ${s.is_active ? 'bg-amber-100 text-amber-800 hover:bg-amber-200' : 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'} transition">
             ${s.is_active ? icon('lock', 'w-3.5 h-3.5') : icon('unlock', 'w-3.5 h-3.5')}
             <span>${s.is_active ? 'ปิดรอบ' : 'เปิดอีกครั้ง'}</span>
@@ -501,6 +529,10 @@ function renderPastSessionsTable() {
       state.monitoredSessionId = s.session_id;
       renderPastSessionsTable();
       await loadMonitorLogs();
+    });
+
+    tr.querySelector('[data-edit-session]').addEventListener('click', () => {
+      openEditSessionModal(s);
     });
 
     tr.querySelector('[data-toggle-session]').addEventListener('click', async () => {
@@ -627,7 +659,7 @@ function openDeleteSessionModal(session) {
     <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1">
       <div><strong>รหัสรอบ (Session ID):</strong> <span class="font-mono text-slate-800">${escapeHtml(session.session_id)}</span></div>
       <div><strong>รหัส PIN:</strong> <span class="font-mono font-extrabold text-rose-700 text-sm">${escapeHtml(session.session_pin)}</span></div>
-      <div><strong>รายละเอียด:</strong> สัปดาห์ที่ ${escapeHtml(session.week_no)} • ${escapeHtml(modeLabel)} • ${escapeHtml(meta.shortTitle)}</div>
+      <div><strong>รายละเอียด:</strong> ครั้งที่ ${escapeHtml(session.week_no)} • ${escapeHtml(modeLabel)} • ${escapeHtml(meta.shortTitle)}</div>
     </div>
   `;
   els.deleteSessionModal.classList.remove('hidden');
@@ -659,6 +691,145 @@ async function confirmDeleteSession() {
   } finally {
     els.btnConfirmDeleteSession.disabled = false;
     els.btnConfirmDeleteSession.innerHTML = `${icon('trash2', 'w-4 h-4')}<span>ยืนยันลบรหัสรอบถาวร</span>`;
+  }
+}
+
+function closeEditSessionModal() {
+  state.editingSession = null;
+  state.editingSessionLogCount = 0;
+  els.editSessionModal.classList.add('hidden');
+  els.editSessionError.classList.add('hidden');
+}
+
+function mapEditSessionRpcError(error) {
+  const raw = `${error?.message || ''} ${error?.details || ''} ${error?.hint || ''}`;
+  if (raw.includes('ACTIVE_PIN_CONFLICT')) {
+    return 'รหัส 4 หลักนี้ซ้ำกับรอบอื่นที่เปิดใช้งานอยู่ กรุณาเปลี่ยนรหัสห้องใหม่';
+  }
+  if (raw.includes('INVALID_PIN_FORMAT')) {
+    return 'กรุณากรอกรหัสห้องเป็นตัวเลข 4 หลัก';
+  }
+  if (raw.includes('INVALID_DURATION')) {
+    return 'ระยะเวลาต้องอยู่ระหว่าง 30 ถึง 1800 วินาที';
+  }
+  if (raw.includes('INVALID_MODE')) {
+    return 'โหมดการเล่นไม่ถูกต้อง';
+  }
+  if (raw.includes('SESSION_NOT_FOUND')) {
+    return 'ไม่พบรอบการเล่นนี้ในระบบ';
+  }
+  if (raw.includes('UNAUTHORIZED') || raw.includes('FORBIDDEN')) {
+    return 'ไม่มีสิทธิ์แก้ไขรอบการเล่น กรุณาเข้าสู่ระบบใหม่อีกครั้ง';
+  }
+  return `บันทึกการแก้ไขไม่สำเร็จ: ${error?.message || 'เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ'}`;
+}
+
+async function openEditSessionModal(session) {
+  state.editingSession = session;
+  state.editingSessionLogCount = 0;
+
+  els.editSessionIdBadge.textContent = session.session_id;
+  els.editWeekNo.value = String(session.week_no ?? 0);
+  els.editSessionDate.value = session.session_date || getLocalDateISO();
+  els.editMode.value = session.mode || 'PRACTICE';
+  els.editStageId.value = session.stage_id || 'STAGE_1';
+  els.editDurationSec.value = String(session.duration_sec ?? 300);
+  els.editSessionPin.value = session.session_pin || '';
+
+  els.editSessionError.classList.add('hidden');
+  els.editSessionLogNotice.textContent = 'กำลังตรวจสอบจำนวนบันทึกคะแนนนักเรียนในรอบนี้...';
+  els.editSessionModal.classList.remove('hidden');
+
+  try {
+    const { count, error } = await supabase
+      .from('typing_logs')
+      .select('log_id', { count: 'exact', head: true })
+      .eq('session_id', session.session_id);
+
+    if (error) throw error;
+    const totalLogs = Number(count || 0);
+    if (state.editingSession?.session_id !== session.session_id) return;
+    state.editingSessionLogCount = totalLogs;
+    els.editSessionLogNotice.textContent = `มีบันทึกคะแนนนักเรียนในรอบนี้ ${totalLogs} รายการ — เมื่อบันทึก ระบบจะอัปเดตเลขครั้งที่ โหมด และด่านให้เด็กทุกคนอัตโนมัติ`;
+  } catch {
+    if (state.editingSession?.session_id !== session.session_id) return;
+    els.editSessionLogNotice.textContent = 'เมื่อบันทึก ระบบจะอัปเดตเลขครั้งที่ โหมด และด่านในบันทึกคะแนนนักเรียนของรอบนี้ทุกคนอัตโนมัติ';
+  }
+}
+
+async function handleEditSessionSubmit(e) {
+  e.preventDefault();
+  if (!state.editingSession) return;
+
+  const sessionId = state.editingSession.session_id;
+  const sessionDate = els.editSessionDate.value;
+  const weekNo = Number(els.editWeekNo.value);
+  const mode = els.editMode.value;
+  const stageId = els.editStageId.value;
+  const durationSec = Number(els.editDurationSec.value);
+  const sessionPin = els.editSessionPin.value.trim();
+
+  els.editSessionError.classList.add('hidden');
+
+  if (!sessionDate) {
+    els.editSessionError.textContent = 'กรุณาเลือกวันที่ดำเนินการ';
+    els.editSessionError.classList.remove('hidden');
+    return;
+  }
+  if (!Number.isInteger(weekNo) || weekNo < 0) {
+    els.editSessionError.textContent = 'กรุณากรอกเลขครั้งที่เป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป';
+    els.editSessionError.classList.remove('hidden');
+    return;
+  }
+  if (!/^\d{4}$/.test(sessionPin)) {
+    els.editSessionError.textContent = 'กรุณากรอกรหัสห้องเป็นตัวเลข 4 หลัก';
+    els.editSessionError.classList.remove('hidden');
+    return;
+  }
+  if (!Number.isFinite(durationSec) || durationSec < 30 || durationSec > 1800) {
+    els.editSessionError.textContent = 'ระยะเวลาต้องอยู่ระหว่าง 30 ถึง 1800 วินาที';
+    els.editSessionError.classList.remove('hidden');
+    return;
+  }
+
+  els.btnSubmitEditSession.disabled = true;
+  els.btnSubmitEditSession.innerHTML = `${icon('loader', 'w-4 h-4 animate-spin')}<span>กำลังบันทึก...</span>`;
+
+  try {
+    const { data, error } = await supabase.rpc('update_session_details', {
+      p_session_id: sessionId,
+      p_session_date: sessionDate,
+      p_week_no: Number(weekNo),
+      p_mode: mode,
+      p_stage_id: stageId,
+      p_duration_sec: Number(durationSec),
+      p_session_pin: sessionPin,
+    });
+
+    if (error) throw error;
+
+    const payload = Array.isArray(data) ? data[0] : data;
+    const syncedCount =
+      (typeof payload === 'number' ? payload : undefined) ??
+      payload?.updated_logs_count ??
+      payload?.updated_logs ??
+      payload?.logs_updated ??
+      payload?.updated_count ??
+      state.editingSessionLogCount;
+
+    closeEditSessionModal();
+    showBanner(
+      els.createFeedback,
+      'success',
+      `บันทึกสำเร็จ (อัปเดตข้อมูลนักเรียนในรอบนี้ครบ ${Number(syncedCount || 0)} รายการ)`
+    );
+    await loadSessions();
+  } catch (err) {
+    els.editSessionError.textContent = mapEditSessionRpcError(err);
+    els.editSessionError.classList.remove('hidden');
+  } finally {
+    els.btnSubmitEditSession.disabled = false;
+    els.btnSubmitEditSession.innerHTML = `${icon('save', 'w-4 h-4')}<span>บันทึกการแก้ไข</span>`;
   }
 }
 
@@ -1109,6 +1280,11 @@ function bindEvents() {
     handleCopyButtonFeedback(els.btnCopyPin, pin, heroCopyIdle);
   });
 
+  els.btnEditActive.addEventListener('click', () => {
+    if (!state.activeSession) return;
+    openEditSessionModal(state.activeSession);
+  });
+
   els.btnCloseActive.addEventListener('click', async () => {
     if (!state.activeSession) return;
     if (!confirm(`ยืนยันการปิดรอบการเล่น PIN ${state.activeSession.session_pin}?`)) return;
@@ -1162,6 +1338,25 @@ function bindEvents() {
     }
   });
   els.btnConfirmDeleteStudent.addEventListener('click', confirmDeleteStudent);
+
+  // Edit session modal
+  els.editSessionPin.addEventListener('input', () => {
+    els.editSessionPin.value = els.editSessionPin.value.replace(/\D/g, '').slice(0, 4);
+  });
+  els.btnEditRerollPin.addEventListener('click', () => {
+    els.editSessionPin.value = generateRandomPin();
+  });
+  els.btnCloseEditSessionX.addEventListener('click', closeEditSessionModal);
+  els.btnCancelEditSession.addEventListener('click', closeEditSessionModal);
+  els.editSessionModal.addEventListener('click', (e) => {
+    if (e.target === els.editSessionModal) closeEditSessionModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !els.editSessionModal.classList.contains('hidden')) {
+      closeEditSessionModal();
+    }
+  });
+  els.editSessionForm.addEventListener('submit', handleEditSessionSubmit);
 
   // Students manager
   els.addStudentForm.addEventListener('submit', handleAddStudent);

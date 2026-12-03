@@ -20,7 +20,18 @@
 
 ---
 
-## 2. Dashboard Strict-Stop Diagnostic & Student Summary Upgrade (Revision 7)
+## 2. Session Terminology & Atomic Edit Session Upgrade (Revision 8)
+
+- **Upgrade 1 — "ครั้งที่" Session Terminology Across All UI (`index.html`, `js/game.js`, `admin.html`, `js/admin.js`, `dashboard.html`, `js/dashboard.js`):**
+  - Kept database column `week_no` 100% unchanged in all Supabase queries, RPC arguments, and raw CSV keys (zero schema breaking changes).
+  - Replaced all visible Thai labels from `"สัปดาห์ที่"` / `"สัปดาห์"` to `"ครั้งที่"` / `"รายครั้ง"` across Create Session (`"ครั้งที่ (0 = Pretest, 1, 2, ...)"`), Active Session card, Live Monitor, Past Sessions table, Delete Session modal, Student Screen 2 & Screen 4 banners, Dashboard Learning Curve (`"ครั้งที่ 0 (Pretest)"`, `"ครั้งที่ 1"`, X-axis title `"ครั้งที่ดำเนินการ"`), and Student Summary Modal session history table.
+- **Upgrade 2 — Edit Session Modal with Atomic DB Sync (`js/icons.js`, `admin.html`, `js/admin.js`):**
+  - Added Lucide-style `pencil` inline SVG to `js/icons.js`.
+  - Added `"แก้ไขรอบ"` button (`pencil` SVG) on both the Active Session Hero Card and every row of the Past Sessions table.
+  - Built `#edit-session-modal` showing read-only `session_id` badge, live `typing_logs` count notice for the session, editable fields (`week_no`, `session_date`, `mode`, `stage_id`, `duration_sec`, `session_pin` + `"สุ่มใหม่"`), calling Supabase RPC `update_session_details({ p_session_id, p_session_date, p_week_no, p_mode, p_stage_id, p_duration_sec, p_session_pin })`.
+  - Mapped RPC errors (`ACTIVE_PIN_CONFLICT`, `INVALID_PIN_FORMAT`, `INVALID_DURATION`, `SESSION_NOT_FOUND`, etc.) to clear Thai feedback, displayed `"บันทึกสำเร็จ (อัปเดตข้อมูลนักเรียนในรอบนี้ครบ X รายการ)"`, and refreshed Active Card, Live Monitor, and Past Sessions immediately on save.
+
+## 3. Previous Updates (Revision 7 — Dashboard Strict-Stop Diagnostic & Student Summary)
 
 - **`js/icons.js`:** Added Lucide-style inline SVGs `eye`, `target`, `trendingUp`, `award`, and `fileSpreadsheet` (zero emojis across all files).
 - **Shared Research Info Modal (`dashboard.html`, `js/dashboard.js`):** Mounted `initResearchInfoModal()` and added `"ข้อมูลละเอียด"` (`bookOpen` SVG) button in the top navbar opening `openResearchInfoModal('formulas')`.
