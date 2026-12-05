@@ -20,7 +20,42 @@
 
 ---
 
-## 2. Session Terminology & Atomic Edit Session Upgrade (Revision 8)
+## 2. Dual-Engine Thai Typing Architecture — 2-Phase Scaffolding (Revision 10)
+
+- **Stage Typing Style Config (`js/config.js`):**
+  - Added `typingStyle` to all 13 `STAGES`: `STAGE_1`–`STAGE_4` (`'SINGLE_WORD'`), `STAGE_5`–`STAGE_10` (`'MULTI_WORD'`), and `PRETEST_A`/`POSTTEST_A`/`POSTTEST_B` (`'MULTI_WORD'`, `guideMode: 'NONE'`).
+  - Added `getEffectiveTypingStyle(session)` in `js/game.js` resolving stage config while unconditionally forcing `'MULTI_WORD'` + `guideMode = 'NONE'` for `PRETEST` and `POSTTEST`.
+- **Dual Typing Canvas & Unified OpenType Thai Shaping (`index.html`, `css/style.css`, `js/game.js`):**
+  - Mounted both `#single-word-zone` (bright Focus Word card + combining-mark pill strip + 2 preview words) and `#multi-word-zone` (dark slate `#1e293b` 3-line Monkeytype canvas + yellow caret + fixed-height Helper Strip) above the shared interactive Kedmanee keyboard (`100vh` zero-scroll fit on `1280x720`–`1920x1080`).
+  - Added compact Screen 3 HUD mode badge (`#hud-engine-badge`) displaying `"โหมดฝึกทีละคำ"` (`SINGLE_WORD`) or `"โหมดพิมพ์ต่อเนื่อง (กดลบคำผิด)"` (`MULTI_WORD`).
+  - Enforced ONE flat `<span class="thai-cluster">` text node per `Intl.Segmenter` grapheme cluster across BOTH engines (`Noto Sans Thai`, `letter-spacing: 0 !important`, `word-spacing: 0 !important`, `line-height >= 2.0`, `font-feature-settings: "ccmp" 1, "mark" 1, "mkmk" 1`).
+  - **Engine A (`SINGLE_WORD`):** Strict-Stop cursor advance on exact match, auto word advance on last char, zero Spacebar/Backspace needed.
+  - **Engine B (`MULTI_WORD`):** Must-Fix `Backspace` inside active word only (non-penalizing), `Spacebar` word validation (excluded from `correct_chars`/`total_keystrokes`), `+3` overflow cap (`#ef4444`), 4-color cluster states, smooth row scrolling, continuous `<35` word refill, combining-mark pills in `STAGE_5`–`STAGE_7`, and Research Integrity Lock in `PRETEST`/`POSTTEST` (hiding keyboard guides & sequence pills, showing only minimal neutral hint if Spacebar is blocked).
+  - **Unified Cheat-Proof Scoring:** Identical formulas across both engines (`SINGLE_WORD`: `singleCorrectChars`; `MULTI_WORD`: `completedCorrectChars + activeLeadingCorrectChars`) preserving all 18 `submit_typing_log` RPC params, offline queue, Language Guard, CapsLock Guard, and Live Key Debugger (`F2` / `Ctrl+Alt+D` / `"ตรวจปุ่ม"`).
+- **Academic Reference Modal & Skill Sync (`js/research-info.js`, `.agent/skills/thai-typing-dev/SKILL.md`):**
+  - Updated Tabs 1, 2, 4, Chapter 3 Copy text, and `SKILL.md` Section 5 to document the **2-Phase Scaffolding Design** (Phase 1 `STAGE_1`–`STAGE_4` Single-Word Strict-Stop + Phase 2 `STAGE_5`–`STAGE_10` & `PRETEST`/`POSTTEST` Inline Multi-Word Must-Fix Backspace, both guaranteeing `Uncorrected Errors = 0` with identical scoring formulas).
+
+---
+
+## 3. Previous Updates (Revision 9 — Monkeytype-Style Inline Multi-Word Engine + Must-Fix Backspace)
+
+- **Virtual Keyboard Upgrade (`js/keyboard.js`, `css/style.css`, `js/sound.js`):**
+  - Upgraded physical `Backspace` key (`code: 'Backspace'`, wider `1.9` flex cap, Lucide `deleteKey` SVG + `ลบ` label + `"กดลบ"` badge) at the right end of Row 1 next to `Equal` (`ช/๙`) and added `"เว้นวรรค"` badge on `Space`.
+  - Added `highlightBackspace()` (amber/red gradient highlight + `"กดลบ"`) and `highlightSpace()` (emerald/sky gradient highlight + `"เว้นวรรค"`), strictly disabled when `guideMode === 'NONE'` in `PRETEST`/`POSTTEST`.
+  - Added neutral key press flash (`key-press-neutral`) and Web Audio `soundEngine.playBackspace()` subtle tick; tuned compact `@media (max-height: 760px)` sizing so canvas + keyboard fit cleanly inside `100vh` on `1280x720`–`1920x1080`.
+- **Inline Multi-Word Typing Canvas & Must-Fix Backspace Engine (`index.html`, `css/style.css`, `js/game.js`):**
+  - Replaced Screen 3 single-word focus box with dark slate Monkeytype canvas (`#1e293b`, `max-w-5xl`, 3 visible lines, smooth `translate3d` upward row scrolling on line transition after line 1, continuous word appending whenever `<35` upcoming words remain).
+  - Enforced strict Thai OpenType typography (`Noto Sans Thai`, `font-weight: 500`, `clamp(1.75rem, 2.6vw, 2.25rem)`, `letter-spacing: 0 !important`, `word-spacing: 0 !important`, `line-height: 2.15 !important`, `font-feature-settings: "ccmp" 1, "mark" 1, "mkmk" 1`) with strictly ONE flat `<span class="mt-cluster">` text node per `Intl.Segmenter` grapheme cluster.
+  - Implemented 4-color state feedback (untyped `#64748b`, active correct `#4ade80`, active wrong `#f87171` + bottom underline, overflow up to `+3` chars `#ef4444`, completed words `#f8fafc`) and smooth animated `2.5px` yellow caret (`#facc15`, blinking before first keystroke and steady while typing).
+  - Implemented Must-Fix Backspace (`e.code === 'Backspace'` deletes inside active word only without counting as `error_keystrokes` or entering completed white words) and `Spacebar` word validation (`e.code === 'Space'` advances only when `typedChars.join('') === expectedWord`, shaking + hinting + highlighting `Backspace` when blocked; Spacebar excluded from `correct_chars` and `total_keystrokes`).
+  - Added fixed-height Helper Strip (`#typing-helper-strip`) showing combining-mark pills (`[ส] [◌ิ] [◌่]`) ONLY when `guideMode !== 'NONE'` and active cluster >1 char with no error, red/amber error hint when typo exists or Spacebar blocked, and strictly hiding sequence pills in `PRETEST`/`POSTTEST`.
+  - Implemented cheat-proof scoring (`correct_chars = completedCorrectChars + activeCorrectPrefix`, `total_keystrokes = correct_chars + error_keystrokes`) preserving 100% of the existing 18 `submit_typing_log` RPC params, offline `localStorage` queue, Language Guard, CapsLock Guard, and Live Key Debugger (`F2` / `Ctrl+Alt+D` / `"ตรวจปุ่ม"`).
+- **Academic Reference Modal & Skill Sync (`js/research-info.js`, `.agent/skills/thai-typing-dev/SKILL.md`):**
+  - Updated Tabs 1, 2 (academic rationale), 4 (controls), Chapter 3 Copy text, and `SKILL.md` Section 5 to document the Inline Multi-Word + Must-Fix Backspace engine, `Backspace`/`Spacebar` exclusion, and anti-inflation `correct_chars` formula.
+
+---
+
+## 3. Previous Updates (Revision 8 — Session Terminology & Atomic Edit Session Upgrade)
 
 - **Upgrade 1 — "ครั้งที่" Session Terminology Across All UI (`index.html`, `js/game.js`, `admin.html`, `js/admin.js`, `dashboard.html`, `js/dashboard.js`):**
   - Kept database column `week_no` 100% unchanged in all Supabase queries, RPC arguments, and raw CSV keys (zero schema breaking changes).

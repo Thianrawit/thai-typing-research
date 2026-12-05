@@ -16,7 +16,7 @@ export const KEDMANEE_ROWS = [
     { code: 'Digit0', normal: 'จ', shift: '๗', width: 1.0 },
     { code: 'Minus', normal: 'ข', shift: '๘', width: 1.0 },
     { code: 'Equal', normal: 'ช', shift: '๙', width: 1.0 },
-    { code: 'Backspace', label: 'ลบ', iconName: 'deleteKey', isModifier: true, width: 1.7 },
+    { code: 'Backspace', label: 'ลบ', iconName: 'deleteKey', isModifier: true, isBackspace: true, width: 1.9 },
   ],
   [
     { code: 'Tab', label: 'Tab', isModifier: true, width: 1.45 },
@@ -160,16 +160,19 @@ export class KedmaneeKeyboard {
         if (def.isHome) keyEl.classList.add('kb-key-home');
         if (def.hasBump) keyEl.classList.add('kb-key-bump');
         if (def.isModifier) keyEl.classList.add('kb-key-modifier');
+        if (def.isBackspace) keyEl.classList.add('kb-key-backspace');
         if (def.isSpace) keyEl.classList.add('kb-key-space');
 
         if (def.isShift) {
           keyEl.innerHTML = `${icon(def.iconName, 'w-3.5 h-3.5')}<span>${def.label}</span><span class="kb-shift-hold-badge">กดค้าง</span>`;
+        } else if (def.isBackspace) {
+          keyEl.innerHTML = `${icon(def.iconName, 'w-3.5 h-3.5')}<span>${def.label}</span><span class="kb-action-badge kb-bs-badge">กดลบ</span>`;
         } else if (def.isModifier) {
           keyEl.innerHTML = def.iconName
             ? `${icon(def.iconName, 'w-3.5 h-3.5')}<span>${def.label}</span>`
             : `<span>${def.label}</span>`;
         } else if (def.isSpace) {
-          keyEl.textContent = def.label;
+          keyEl.innerHTML = `<span>${def.label}</span><span class="kb-action-badge kb-space-badge">เว้นวรรค</span>`;
         } else {
           const shiftSpan = document.createElement('span');
           shiftSpan.className = 'kb-glyph-shift';
@@ -223,8 +226,28 @@ export class KedmaneeKeyboard {
     }
 
     for (const el of this.keyElements.values()) {
-      el.classList.remove('key-target', 'key-shift-target', 'key-hint-amber');
+      el.classList.remove(
+        'key-target',
+        'key-shift-target',
+        'key-hint-amber',
+        'key-backspace-target',
+        'key-space-target'
+      );
     }
+  }
+
+  highlightBackspace() {
+    this.currentExpectedChar = null;
+    this.clearHighlights();
+    if (this.guideMode === 'NONE') return;
+    this.keyElements.get('Backspace')?.classList.add('key-backspace-target');
+  }
+
+  highlightSpace() {
+    this.currentExpectedChar = ' ';
+    this.clearHighlights();
+    if (this.guideMode === 'NONE') return;
+    this.keyElements.get('Space')?.classList.add('key-space-target');
   }
 
   highlightTarget(expectedChar) {
@@ -276,18 +299,23 @@ export class KedmaneeKeyboard {
         clearTimeout(this.flashTimers.get(eventCode));
       }
 
-      pressedEl.classList.remove('key-press-correct', 'key-press-error');
-      const cls = isCorrect ? 'key-press-correct' : 'key-press-error';
+      pressedEl.classList.remove('key-press-correct', 'key-press-error', 'key-press-neutral');
+      const cls =
+        isCorrect === 'neutral'
+          ? 'key-press-neutral'
+          : isCorrect
+            ? 'key-press-correct'
+            : 'key-press-error';
       pressedEl.classList.add(cls);
 
       const timer = setTimeout(() => {
-        pressedEl.classList.remove('key-press-correct', 'key-press-error');
+        pressedEl.classList.remove('key-press-correct', 'key-press-error', 'key-press-neutral');
         this.flashTimers.delete(eventCode);
-      }, isCorrect ? 160 : 240);
+      }, isCorrect === false ? 240 : 150);
       this.flashTimers.set(eventCode, timer);
     }
 
-    if (!isCorrect && this.guideMode === 'ON_ERROR' && this.currentExpectedChar) {
+    if (isCorrect === false && this.guideMode === 'ON_ERROR' && this.currentExpectedChar && this.currentExpectedChar !== ' ') {
       const mapping = KEDMANEE_CHAR_MAP.get(this.currentExpectedChar);
       if (mapping) {
         this._flashAmberKey(mapping.code, 900);

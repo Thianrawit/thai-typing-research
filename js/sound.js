@@ -76,6 +76,16 @@ class SoundEngine {
     });
   }
 
+  playBackspace() {
+    this._playTone({
+      freqStart: 420,
+      freqEnd: 330,
+      duration: 0.035,
+      type: 'sine',
+      gain: 0.045,
+    });
+  }
+
   playWordComplete() {
     this._playTone({ freqStart: 523.25, duration: 0.075, type: 'sine', gain: 0.075, delay: 0 });
     this._playTone({ freqStart: 659.25, duration: 0.085, type: 'sine', gain: 0.075, delay: 0.055 });

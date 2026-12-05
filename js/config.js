@@ -18,6 +18,7 @@ export const STAGES = [
     shortTitle: 'ทดสอบก่อนเรียน A',
     description: 'คำศัพท์มาตรฐาน ป.6 จำนวน 50 คำ ครอบคลุมทุกแถวแป้นพิมพ์และปุ่ม Shift (ปิดไฟนำทาง)',
     guideMode: 'NONE',
+    typingStyle: 'MULTI_WORD',
     defaultMode: 'PRETEST',
   },
   {
@@ -26,6 +27,7 @@ export const STAGES = [
     shortTitle: 'ทดสอบหลังเรียน A',
     description: 'คำศัพท์มาตรฐานชุดเดียวกับก่อนเรียน เพื่อวัดพัฒนาการเปรียบเทียบ (ปิดไฟนำทาง)',
     guideMode: 'NONE',
+    typingStyle: 'MULTI_WORD',
     defaultMode: 'POSTTEST',
   },
   {
@@ -34,6 +36,7 @@ export const STAGES = [
     shortTitle: 'ทดสอบหลังเรียน B',
     description: 'คำศัพท์คู่ขนาน ป.6 จำนวน 50 คำ ระดับความยากและสัดส่วน Shift เทียบเท่าชุด A (ปิดไฟนำทาง)',
     guideMode: 'NONE',
+    typingStyle: 'MULTI_WORD',
     defaultMode: 'POSTTEST',
   },
   {
@@ -42,6 +45,7 @@ export const STAGES = [
     shortTitle: 'ด่าน 1 แป้นเหย้า',
     description: 'ฝึกวางนิ้วหลักบนแป้นเหย้าและปุ่มข้างเคียง โดยไม่ใช้ปุ่ม Shift',
     guideMode: 'FULL',
+    typingStyle: 'SINGLE_WORD',
     defaultMode: 'PRACTICE',
   },
   {
@@ -50,6 +54,7 @@ export const STAGES = [
     shortTitle: 'ด่าน 2 สระ-วรรณยุกต์',
     description: 'ฝึกลำดับการพิมพ์พยัญชนะ สระบน-ล่าง (ิ ี ึ ื ุ ู ั) และวรรณยุกต์ (่ ้)',
     guideMode: 'FULL',
+    typingStyle: 'SINGLE_WORD',
     defaultMode: 'PRACTICE',
   },
   {
@@ -58,6 +63,7 @@ export const STAGES = [
     shortTitle: 'ด่าน 3 แถวบน',
     description: 'ฝึกก้าวนิ้วขึ้นแถวบนร่วมกับแป้นเหย้า โดยไม่ใช้ปุ่ม Shift',
     guideMode: 'FULL',
+    typingStyle: 'SINGLE_WORD',
     defaultMode: 'PRACTICE',
   },
   {
@@ -66,6 +72,7 @@ export const STAGES = [
     shortTitle: 'ด่าน 4 แถวล่าง',
     description: 'ฝึกก้าวนิ้วลงแถวล่างร่วมกับแป้นเหย้า โดยไม่ใช้ปุ่ม Shift',
     guideMode: 'FULL',
+    typingStyle: 'SINGLE_WORD',
     defaultMode: 'PRACTICE',
   },
   {
@@ -74,6 +81,7 @@ export const STAGES = [
     shortTitle: 'ด่าน 5 ฝึกความเร็วไม่ยกแคร่',
     description: 'ฝึกความเร็วคำศัพท์พื้นฐาน ป.6 ทุกแถวแป้นพิมพ์แบบไม่ใช้ปุ่ม Shift',
     guideMode: 'FULL',
+    typingStyle: 'MULTI_WORD',
     defaultMode: 'PRACTICE',
   },
   {
@@ -82,6 +90,7 @@ export const STAGES = [
     shortTitle: 'ด่าน 6 ยกแคร่ Shift',
     description: 'ฝึกกดปุ่ม Shift ค้างไว้สำหรับอักษรยกแคร่ (ฆ ฉ ธ ณ ญ ฐ ษ ศ ซ ฮ โ ฤ ฒ ฬ ็ ๋ ๊ ์)',
     guideMode: 'FULL',
+    typingStyle: 'MULTI_WORD',
     defaultMode: 'PRACTICE',
   },
   {
@@ -90,6 +99,7 @@ export const STAGES = [
     shortTitle: 'ด่าน 7 ผสมระดับกลาง',
     description: 'ฝึกคำศัพท์ผสมทุกแถว สระ วรรณยุกต์ และยกแคร่ พร้อมไฟนำทาง',
     guideMode: 'FULL',
+    typingStyle: 'MULTI_WORD',
     defaultMode: 'PRACTICE',
   },
   {
@@ -98,6 +108,7 @@ export const STAGES = [
     shortTitle: 'ด่าน 8 คำประสม',
     description: 'ฝึกพิมพ์คำประสม ป.6 โดยซ่อนไฟนำทางปกติและแสดงช่วยเฉพาะตอนพิมพ์ผิด',
     guideMode: 'ON_ERROR',
+    typingStyle: 'MULTI_WORD',
     defaultMode: 'PRACTICE',
   },
   {
@@ -106,6 +117,7 @@ export const STAGES = [
     shortTitle: 'ด่าน 9 ก้าวหน้า',
     description: 'ชุดคำศัพท์ ป.6 ระดับสูง เพิ่มความแม่นยำโดยไม่พึ่งพาไฟนำทาง',
     guideMode: 'ON_ERROR',
+    typingStyle: 'MULTI_WORD',
     defaultMode: 'PRACTICE',
   },
   {
@@ -114,6 +126,7 @@ export const STAGES = [
     shortTitle: 'ด่าน 10 ท้าทายเต็มรูปแบบ',
     description: 'ด่านท้าทายสูงสุดก่อนสอบหลังเรียน รวมคำศัพท์สำคัญ ป.6 ครบชุด',
     guideMode: 'ON_ERROR',
+    typingStyle: 'MULTI_WORD',
     defaultMode: 'PRACTICE',
   },
 ];
@@ -128,6 +141,7 @@ export function getStageMeta(stageId) {
       shortTitle: stageId || '-',
       description: '',
       guideMode: 'FULL',
+      typingStyle: 'MULTI_WORD',
       defaultMode: 'PRACTICE',
     }
   );

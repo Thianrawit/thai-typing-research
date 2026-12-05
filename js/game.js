@@ -28,10 +28,12 @@ const COMBINING_MARKS = new Set([
 ]);
 const IGNORED_KEYS = new Set([
   'Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab', 'Escape',
-  'Backspace', 'Delete', 'Enter', 'Insert', 'Home', 'End', 'PageUp', 'PageDown',
+  'Delete', 'Enter', 'Insert', 'Home', 'End', 'PageUp', 'PageDown',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ContextMenu', 'NumLock',
   'ScrollLock', 'Pause', 'PrintScreen', 'Dead',
 ]);
+const MAX_OVERFLOW_CHARS = 3;
+const MIN_UPCOMING_WORDS = 35;
 
 // ============================================================================
 // Thai Grapheme Cluster Segmentation (Native OpenType Shaping Safe)
@@ -127,6 +129,7 @@ const els = {
   hudStudentName: document.getElementById('hud-student-name'),
   hudModeBadge: document.getElementById('hud-mode-badge'),
   hudStageBadge: document.getElementById('hud-stage-badge'),
+  hudEngineBadge: document.getElementById('hud-engine-badge'),
   hudTimer: document.getElementById('hud-timer'),
   hudWpm: document.getElementById('hud-wpm'),
   hudAcc: document.getElementById('hud-acc'),
@@ -136,10 +139,19 @@ const els = {
   langWarningBanner: document.getElementById('lang-warning-banner'),
   capsWarningBanner: document.getElementById('caps-warning-banner'),
   guideModeBadge: document.getElementById('guide-mode-badge'),
+  singleWordZone: document.getElementById('single-word-zone'),
   wordCard: document.getElementById('word-card'),
   currentWordDisplay: document.getElementById('current-word-display'),
   charStepStrip: document.getElementById('char-step-strip'),
   nextWordsPreview: document.getElementById('next-words-preview'),
+  singleStartHint: document.getElementById('single-start-hint'),
+  multiWordZone: document.getElementById('multi-word-zone'),
+  typingCanvas: document.getElementById('typing-canvas'),
+  mtWordsViewport: document.getElementById('mt-words-viewport'),
+  mtWordsTrack: document.getElementById('mt-words-track'),
+  mtCaret: document.getElementById('mt-caret'),
+  typingHelperStrip: document.getElementById('typing-helper-strip'),
+  helperContent: document.getElementById('helper-content'),
   startPromptHint: document.getElementById('start-prompt-hint'),
   keyboardContainer: document.getElementById('virtual-keyboard-container'),
   keyDebugBar: document.getElementById('key-debug-bar'),
@@ -176,20 +188,31 @@ const state = {
   selectedStudent: null,
   keyboard: null,
 
-  // Gameplay state
+  // Gameplay state (Dual-Engine: SINGLE_WORD Strict-Stop | MULTI_WORD Must-Fix Backspace)
   isPlaying: false,
+  typingStyle: 'MULTI_WORD',
+  guideMode: 'FULL',
   timerStarted: false,
   timerIntervalId: null,
   startedAtMs: 0,
   words: [],
   wordIndex: 0,
+
+  // Engine A (SINGLE_WORD) state
   currentChars: [],
   currentClusters: [],
   charIndex: 0,
   hasErrorOnChar: false,
+  singleCorrectChars: 0,
 
-  totalKeystrokes: 0,
-  correctChars: 0,
+  // Engine B (MULTI_WORD) state
+  wordEntries: [],
+  typedChars: [],
+  scrollOffsetPx: 0,
+  completedCorrectChars: 0,
+  backspaceCount: 0,
+
+  // Shared research metrics
   errorKeystrokes: 0,
   wordsCompleted: 0,
   currentCombo: 0,
@@ -200,6 +223,8 @@ const state = {
   langBannerTimer: null,
   capsBannerTimer: null,
   shakeTimer: null,
+  spaceBlockedReason: null,
+  spaceBlockedTimer: null,
   debugBarVisible: false,
   debugHistory: [],
 
@@ -476,8 +501,18 @@ function openConfirmStudentModal(student) {
 }
 
 // ============================================================================
-// Screen 3: Gameplay Engine (Grapheme-Cluster Display + Strict-Stop Unicode)
+// Screen 3: Dual-Engine Thai Typing Controller
+//   Engine A (SINGLE_WORD): STAGE_1-STAGE_4 Strict-Stop Focus Word
+//   Engine B (MULTI_WORD):  STAGE_5-STAGE_10 & PRETEST/POSTTEST Inline + Must-Fix Backspace
 // ============================================================================
+function getEffectiveTypingStyle(session) {
+  if (session.mode === 'PRETEST' || session.mode === 'POSTTEST') {
+    return 'MULTI_WORD';
+  }
+  const meta = getStageMeta(session.stage_id);
+  return meta.typingStyle === 'SINGLE_WORD' ? 'SINGLE_WORD' : 'MULTI_WORD';
+}
+
 function getEffectiveGuideMode(session) {
   if (session.mode === 'PRETEST' || session.mode === 'POSTTEST') {
     return 'NONE';
@@ -494,12 +529,445 @@ function updateMuteButtonUI() {
   els.hudMuteBtn.title = muted ? 'เปิดเสียง' : 'ปิดเสียง';
 }
 
-function loadCurrentWord(word) {
+// ---------- Engine A: Single-Word Strict-Stop Helpers ----------
+function loadSingleWord(word) {
   const target = word || 'ก';
   state.currentChars = Array.from(target);
   state.currentClusters = segmentThaiClusters(target);
   state.charIndex = 0;
   state.hasErrorOnChar = false;
+}
+
+function renderSingleWordZone() {
+  const clusters = state.currentClusters;
+  const cursor = state.charIndex;
+
+  // Strictly ONE flat <span class="thai-cluster"> text node per Thai grapheme cluster
+  const frag = document.createDocumentFragment();
+  for (const cluster of clusters) {
+    const span = document.createElement('span');
+    span.textContent = cluster.text;
+
+    if (cursor > cluster.endIdx) {
+      span.className = 'thai-cluster thai-cluster-done';
+    } else if (cursor >= cluster.startIdx && cursor <= cluster.endIdx) {
+      span.className = state.hasErrorOnChar
+        ? 'thai-cluster thai-cluster-active thai-cluster-error animate-word-shake'
+        : 'thai-cluster thai-cluster-active';
+    } else {
+      span.className = 'thai-cluster thai-cluster-pending';
+    }
+    frag.appendChild(span);
+  }
+  els.currentWordDisplay.replaceChildren(frag);
+
+  // Character / combining-mark sequence pill bar below focus word
+  const pillsHtml = state.currentChars
+    .map((ch, idx) => {
+      const label = COMBINING_MARKS.has(ch) ? `◌${ch}` : ch;
+      let cls = 'bg-slate-100 text-slate-500 border-slate-200';
+      if (idx < cursor) {
+        cls = 'bg-emerald-50 text-emerald-700 border-emerald-300 font-bold';
+      } else if (idx === cursor) {
+        cls = state.hasErrorOnChar
+          ? 'bg-rose-600 text-white border-rose-700 font-extrabold scale-105 shadow-xs'
+          : 'bg-blue-600 text-white border-blue-700 font-extrabold scale-105 shadow-xs';
+      }
+      return `<span class="inline-flex items-center justify-center min-w-[26px] h-7 px-1.5 rounded-lg border text-xs leading-none transition-transform ${cls}">${escapeHtml(label)}</span>`;
+    })
+    .join('');
+  els.charStepStrip.innerHTML = pillsHtml;
+
+  // Next 2 muted preview words
+  const next1 = state.words[(state.wordIndex + 1) % state.words.length] || '';
+  const next2 = state.words[(state.wordIndex + 2) % state.words.length] || '';
+  els.nextWordsPreview.innerHTML = `
+    <span class="text-xs font-bold uppercase tracking-wider text-slate-300">คำถัดไป:</span>
+    <span>${escapeHtml(next1)}</span>
+    <span class="text-slate-300">•</span>
+    <span class="opacity-70">${escapeHtml(next2)}</span>
+  `;
+}
+
+function advanceSingleWord() {
+  state.wordsCompleted += 1;
+  state.wordIndex += 1;
+  if (state.wordIndex >= state.words.length) {
+    state.words = getWordsForSession(state.session.stage_id, state.session.mode);
+    state.wordIndex = 0;
+  }
+  loadSingleWord(state.words[state.wordIndex]);
+}
+
+function triggerSingleWordCardShake() {
+  els.wordCard.classList.remove('animate-word-shake', 'border-rose-300');
+  void els.wordCard.offsetWidth;
+  els.wordCard.classList.add('animate-word-shake', 'border-rose-300');
+
+  clearTimeout(state.shakeTimer);
+  state.shakeTimer = setTimeout(() => {
+    els.wordCard.classList.remove('animate-word-shake', 'border-rose-300');
+  }, 260);
+}
+
+// ---------- Engine B: Multi-Word Inline + Must-Fix Backspace Helpers ----------
+function getActiveWordEntry() {
+  return state.wordEntries[state.wordIndex] || null;
+}
+
+function createWordEntry(word) {
+  const text = word || 'ก';
+  const chars = Array.from(text);
+  const clusters = segmentThaiClusters(text);
+
+  const el = document.createElement('div');
+  el.className = 'mt-word';
+
+  const clusterEls = [];
+  // Strictly ONE flat <span class="thai-cluster mt-cluster"> text node per Thai grapheme cluster
+  // NEVER nest inner spans inside a cluster (preserves native OpenType ccmp/mark/mkmk)
+  for (const cluster of clusters) {
+    const span = document.createElement('span');
+    span.className = 'thai-cluster mt-cluster mt-cluster-untyped';
+    span.textContent = cluster.text;
+    el.appendChild(span);
+    clusterEls.push(span);
+  }
+
+  const extraEl = document.createElement('span');
+  extraEl.className = 'mt-extra hidden';
+  el.appendChild(extraEl);
+
+  return { word: text, chars, clusters, el, clusterEls, extraEl };
+}
+
+function ensureUpcomingWords() {
+  if (!state.session) return;
+  const frag = document.createDocumentFragment();
+  let appended = 0;
+
+  while (state.words.length - state.wordIndex < MIN_UPCOMING_WORDS) {
+    const batch = getWordsForSession(state.session.stage_id, state.session.mode);
+    if (!batch || batch.length === 0) break;
+    for (const word of batch) {
+      const entry = createWordEntry(word);
+      state.words.push(word);
+      state.wordEntries.push(entry);
+      frag.appendChild(entry.el);
+      appended += 1;
+    }
+  }
+
+  if (appended > 0) {
+    els.mtWordsTrack.appendChild(frag);
+  }
+}
+
+function getActiveCorrectPrefixCount() {
+  const entry = getActiveWordEntry();
+  if (!entry) return 0;
+  const expectedChars = entry.chars;
+  const limit = Math.min(state.typedChars.length, expectedChars.length);
+  let count = 0;
+  for (let i = 0; i < limit; i += 1) {
+    if (state.typedChars[i] === expectedChars[i]) {
+      count += 1;
+    } else {
+      break;
+    }
+  }
+  return count;
+}
+
+function hasActiveWordError() {
+  const entry = getActiveWordEntry();
+  if (!entry) return false;
+  const expectedChars = entry.chars;
+  if (state.typedChars.length > expectedChars.length) return true;
+  for (let i = 0; i < state.typedChars.length; i += 1) {
+    if (state.typedChars[i] !== expectedChars[i]) return true;
+  }
+  return false;
+}
+
+// ---------- Shared Cheat-Proof Scoring Counts (Identical Formulas Across Both Engines) ----------
+function getLiveScoringCounts() {
+  const correctChars =
+    state.typingStyle === 'SINGLE_WORD'
+      ? state.singleCorrectChars
+      : state.completedCorrectChars + getActiveCorrectPrefixCount();
+  const totalKeystrokes = correctChars + state.errorKeystrokes;
+  return { correctChars, totalKeystrokes };
+}
+
+function renderActiveWord() {
+  const entry = getActiveWordEntry();
+  if (!entry) return;
+
+  const expectedChars = entry.chars;
+  const typed = state.typedChars;
+  const typedLen = typed.length;
+  let wordHasError = false;
+
+  for (let cIdx = 0; cIdx < entry.clusters.length; cIdx += 1) {
+    const cluster = entry.clusters[cIdx];
+    const span = entry.clusterEls[cIdx];
+
+    if (typedLen <= cluster.startIdx) {
+      span.className = 'thai-cluster mt-cluster mt-cluster-untyped';
+    } else {
+      const checkEnd = Math.min(typedLen - 1, cluster.endIdx);
+      let clusterWrong = false;
+      for (let i = cluster.startIdx; i <= checkEnd; i += 1) {
+        if (typed[i] !== expectedChars[i]) {
+          clusterWrong = true;
+          wordHasError = true;
+          break;
+        }
+      }
+
+      if (clusterWrong) {
+        span.className = 'thai-cluster mt-cluster mt-cluster-wrong';
+      } else if (typedLen > cluster.endIdx) {
+        span.className = 'thai-cluster mt-cluster mt-cluster-correct';
+      } else {
+        span.className = 'thai-cluster mt-cluster mt-cluster-partial';
+      }
+    }
+  }
+
+  if (typedLen > expectedChars.length) {
+    wordHasError = true;
+    const extraStr = typed.slice(expectedChars.length).join('');
+    entry.extraEl.textContent = COMBINING_MARKS.has(extraStr[0]) ? `◌${extraStr}` : extraStr;
+    entry.extraEl.classList.remove('hidden');
+  } else {
+    entry.extraEl.textContent = '';
+    entry.extraEl.classList.add('hidden');
+  }
+
+  els.typingCanvas.classList.toggle('mt-canvas-error', wordHasError);
+}
+
+function updateViewportAndScroll(animate = true) {
+  const activeEntry = getActiveWordEntry();
+  if (!activeEntry) return;
+
+  const rowTops = [];
+  let activeRowIdx = 0;
+  const scanLimit = Math.min(state.wordEntries.length, state.wordIndex + 25);
+
+  for (let i = 0; i < scanLimit; i += 1) {
+    const top = state.wordEntries[i].el.offsetTop;
+    if (rowTops.length === 0 || Math.abs(top - rowTops[rowTops.length - 1]) > 4) {
+      rowTops.push(top);
+    }
+    if (i === state.wordIndex) {
+      activeRowIdx = rowTops.length - 1;
+    }
+  }
+
+  const wordH = activeEntry.el.offsetHeight;
+  if (wordH > 0) {
+    if (rowTops.length >= 2) {
+      const stride = rowTops[1] - rowTops[0];
+      if (stride > wordH * 0.8) {
+        els.mtWordsViewport.style.height = `${Math.round(stride * 2 + wordH + 2)}px`;
+      }
+    } else {
+      els.mtWordsViewport.style.height = `${Math.round(wordH * 3 + 18)}px`;
+    }
+  }
+
+  const targetOffset = activeRowIdx >= 2 ? rowTops[activeRowIdx - 1] : 0;
+  state.scrollOffsetPx = targetOffset;
+
+  if (!animate) {
+    els.mtWordsTrack.style.transition = 'none';
+    els.mtWordsTrack.style.transform = `translate3d(0, -${targetOffset}px, 0)`;
+    void els.mtWordsTrack.offsetWidth;
+    els.mtWordsTrack.style.transition = '';
+  } else {
+    els.mtWordsTrack.style.transform = `translate3d(0, -${targetOffset}px, 0)`;
+  }
+}
+
+function positionCaret() {
+  const entry = getActiveWordEntry();
+  if (!entry || !els.mtCaret) return;
+
+  const typedLen = state.typedChars.length;
+  const expLen = entry.chars.length;
+
+  let x = entry.el.offsetLeft;
+  if (typedLen === 0) {
+    x = entry.el.offsetLeft;
+  } else if (typedLen < expLen) {
+    const activeClusterIdx = entry.clusters.findIndex(
+      (c) => typedLen >= c.startIdx && typedLen <= c.endIdx
+    );
+    if (activeClusterIdx >= 0 && entry.clusterEls[activeClusterIdx]) {
+      x = entry.el.offsetLeft + entry.clusterEls[activeClusterIdx].offsetLeft;
+    } else {
+      x = entry.el.offsetLeft + entry.el.offsetWidth + 2;
+    }
+  } else {
+    x = entry.el.offsetLeft + entry.el.offsetWidth + 2;
+  }
+
+  const wordHeight = entry.el.offsetHeight || 64;
+  const caretHeight = els.mtCaret.offsetHeight || Math.round(wordHeight * 0.58);
+  const y = Math.round(entry.el.offsetTop + (wordHeight - caretHeight) / 2);
+
+  els.mtCaret.style.transform = `translate3d(${Math.round(x)}px, ${y}px, 0)`;
+  els.mtCaret.classList.toggle('mt-caret-blink', !state.timerStarted);
+}
+
+function renderHelperStrip() {
+  const entry = getActiveWordEntry();
+  if (!entry) return;
+
+  const hasError = hasActiveWordError();
+  const typedLen = state.typedChars.length;
+  const expLen = entry.chars.length;
+
+  // Research Integrity Lock (PRETEST / POSTTEST, guideMode === 'NONE'):
+  // Hide combining-mark pills & practice guides completely; show ONLY minimal neutral hint if Spacebar is blocked
+  if (state.guideMode === 'NONE') {
+    if (state.spaceBlockedReason === 'error') {
+      els.startPromptHint.classList.add('hidden');
+      els.helperContent.classList.remove('hidden');
+      els.helperContent.innerHTML = `
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-200 border border-slate-300 text-slate-700 text-xs font-semibold">
+          ${icon('alertTriangle', 'w-3.5 h-3.5 text-slate-600')}
+          <span>พบตัวผิด (สีแดง) — กดปุ่ม Backspace เพื่อลบแก้ไขก่อนกดเว้นวรรค</span>
+        </span>
+      `;
+      return;
+    }
+    if (state.spaceBlockedReason === 'incomplete') {
+      els.startPromptHint.classList.add('hidden');
+      els.helperContent.classList.remove('hidden');
+      els.helperContent.innerHTML = `
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-200 border border-slate-300 text-slate-700 text-xs font-semibold">
+          <span>พิมพ์คำนี้ให้ครบก่อนกดปุ่มเว้นวรรค (Spacebar)</span>
+        </span>
+      `;
+      return;
+    }
+    els.helperContent.classList.add('hidden');
+    els.helperContent.innerHTML = '';
+    els.startPromptHint.classList.toggle('hidden', state.timerStarted);
+    return;
+  }
+
+  // PRACTICE Mode — Priority 1: Active word has typo OR Spacebar blocked by error
+  if (hasError || state.spaceBlockedReason === 'error') {
+    els.startPromptHint.classList.add('hidden');
+    els.helperContent.classList.remove('hidden');
+    els.helperContent.innerHTML = `
+      <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-100 border border-rose-300 text-rose-800 text-xs md:text-sm font-bold shadow-2xs">
+        ${icon('alertTriangle', 'w-4 h-4 text-rose-600')}
+        <span>พบตัวผิด (สีแดง) — กดปุ่ม Backspace เพื่อลบแก้ไขก่อนกดเว้นวรรค</span>
+      </span>
+    `;
+    return;
+  }
+
+  // PRACTICE Mode — Priority 2: Spacebar blocked because word incomplete
+  if (state.spaceBlockedReason === 'incomplete') {
+    els.startPromptHint.classList.add('hidden');
+    els.helperContent.classList.remove('hidden');
+    els.helperContent.innerHTML = `
+      <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-xs md:text-sm font-bold shadow-2xs">
+        ${icon('alertTriangle', 'w-4 h-4 text-amber-600')}
+        <span>พิมพ์คำนี้ให้ครบก่อนกดปุ่มเว้นวรรค (Spacebar)</span>
+      </span>
+    `;
+    return;
+  }
+
+  // PRACTICE Mode — Priority 3: Word 100% correctly typed -> ready for Spacebar
+  if (typedLen === expLen) {
+    els.startPromptHint.classList.add('hidden');
+    els.helperContent.classList.remove('hidden');
+    els.helperContent.innerHTML = `
+      <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-800 text-xs md:text-sm font-bold shadow-2xs">
+        ${icon('check', 'w-4 h-4 text-emerald-600')}
+        <span>พิมพ์ครบแล้ว — กดปุ่มเว้นวรรค (Spacebar) เพื่อไปคำถัดไป</span>
+      </span>
+    `;
+    return;
+  }
+
+  // PRACTICE Mode (STAGE_5-STAGE_7, guideMode === 'FULL') — Priority 4: Combining-mark sequence pills when cluster >1 char
+  if (state.guideMode === 'FULL') {
+    const activeCluster = entry.clusters.find(
+      (c) => typedLen >= c.startIdx && typedLen <= c.endIdx
+    );
+    if (activeCluster && activeCluster.chars.length > 1) {
+      els.startPromptHint.classList.add('hidden');
+      els.helperContent.classList.remove('hidden');
+
+      const pillsHtml = activeCluster.chars
+        .map((ch, offset) => {
+          const idx = activeCluster.startIdx + offset;
+          const label = COMBINING_MARKS.has(ch) ? `◌${ch}` : ch;
+          let cls = 'bg-white text-slate-500 border-slate-200';
+          if (idx < typedLen) {
+            cls = 'bg-emerald-50 text-emerald-700 border-emerald-300 font-bold';
+          } else if (idx === typedLen) {
+            cls = 'bg-blue-600 text-white border-blue-700 font-extrabold scale-105 shadow-xs';
+          }
+          return `<span class="inline-flex items-center justify-center min-w-[28px] h-7 px-2 rounded-lg border text-xs leading-none transition-transform ${cls}">${escapeHtml(label)}</span>`;
+        })
+        .join('');
+
+      els.helperContent.innerHTML = `
+        <span class="text-xs font-bold text-slate-500 mr-1">ลำดับพิมพ์:</span>
+        ${pillsHtml}
+      `;
+      return;
+    }
+  }
+
+  els.helperContent.classList.add('hidden');
+  els.helperContent.innerHTML = '';
+  els.startPromptHint.classList.toggle('hidden', state.timerStarted);
+}
+
+function updateKeyboardGuide() {
+  if (!state.keyboard) return;
+
+  if (state.typingStyle === 'SINGLE_WORD') {
+    state.keyboard.highlightTarget(state.currentChars[state.charIndex]);
+    return;
+  }
+
+  const entry = getActiveWordEntry();
+  if (!entry) {
+    state.keyboard.clearHighlights();
+    return;
+  }
+
+  if (hasActiveWordError()) {
+    state.keyboard.highlightBackspace();
+    return;
+  }
+
+  if (state.typedChars.length === entry.chars.length) {
+    state.keyboard.highlightSpace();
+    return;
+  }
+
+  const nextChar = entry.chars[state.typedChars.length];
+  state.keyboard.highlightTarget(nextChar);
+}
+
+function clearSpaceBlockedHint() {
+  clearTimeout(state.spaceBlockedTimer);
+  state.spaceBlockedTimer = null;
+  state.spaceBlockedReason = null;
 }
 
 function startGameplay(student) {
@@ -512,8 +980,11 @@ function startGameplay(student) {
 
   const session = state.session;
   const stageMeta = getStageMeta(session.stage_id);
+  const typingStyle = getEffectiveTypingStyle(session);
   const guideMode = getEffectiveGuideMode(session);
 
+  state.typingStyle = typingStyle;
+  state.guideMode = guideMode;
   state.keyboard.setGuideMode(guideMode);
 
   state.isPlaying = true;
@@ -521,13 +992,23 @@ function startGameplay(student) {
   state.startedAtMs = 0;
   clearInterval(state.timerIntervalId);
   state.timerIntervalId = null;
+  clearSpaceBlockedHint();
 
-  state.words = getWordsForSession(session.stage_id, session.mode);
+  // Reset shared metrics
+  state.words = [];
   state.wordIndex = 0;
-  loadCurrentWord(state.words[0]);
+  state.currentChars = [];
+  state.currentClusters = [];
+  state.charIndex = 0;
+  state.hasErrorOnChar = false;
+  state.singleCorrectChars = 0;
 
-  state.totalKeystrokes = 0;
-  state.correctChars = 0;
+  state.wordEntries = [];
+  state.typedChars = [];
+  state.scrollOffsetPx = 0;
+  state.completedCorrectChars = 0;
+  state.backspaceCount = 0;
+
   state.errorKeystrokes = 0;
   state.wordsCompleted = 0;
   state.currentCombo = 0;
@@ -542,6 +1023,13 @@ function startGameplay(student) {
   els.hudStudentName.textContent = student.full_name;
   els.hudModeBadge.textContent = MODE_LABELS[session.mode] || session.mode;
   els.hudStageBadge.textContent = stageMeta.shortTitle;
+  els.hudEngineBadge.textContent =
+    typingStyle === 'SINGLE_WORD' ? 'โหมดฝึกทีละคำ' : 'โหมดพิมพ์ต่อเนื่อง (กดลบคำผิด)';
+  els.hudEngineBadge.className =
+    typingStyle === 'SINGLE_WORD'
+      ? 'hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800 whitespace-nowrap'
+      : 'hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-800 text-amber-300 whitespace-nowrap';
+
   els.hudTimer.textContent = formatTimer(session.duration_sec);
   els.hudTimer.parentElement.classList.remove('bg-rose-600');
   els.hudTimer.parentElement.classList.add('bg-slate-900');
@@ -563,72 +1051,55 @@ function startGameplay(student) {
     els.guideModeBadge.className = 'hidden';
   }
 
-  els.startPromptHint.classList.remove('hidden');
+  // Toggle visible typing canvas for active engine
+  els.singleWordZone.classList.toggle('hidden', typingStyle !== 'SINGLE_WORD');
+  els.multiWordZone.classList.toggle('hidden', typingStyle !== 'MULTI_WORD');
 
-  showScreen('game');
-  renderWordZone();
-  state.keyboard.highlightTarget(state.currentChars[0]);
-}
+  if (typingStyle === 'SINGLE_WORD') {
+    state.words = getWordsForSession(session.stage_id, session.mode);
+    state.wordIndex = 0;
+    loadSingleWord(state.words[0]);
+    els.singleStartHint.classList.remove('hidden');
 
-function renderWordZone() {
-  const clusters = state.currentClusters;
-  const cursor = state.charIndex;
+    showScreen('game');
+    renderSingleWordZone();
+    updateKeyboardGuide();
+  } else {
+    els.typingCanvas.classList.remove('mt-canvas-error');
+    els.mtWordsTrack.replaceChildren(els.mtCaret);
+    els.mtCaret.classList.add('mt-caret-blink');
+    ensureUpcomingWords();
 
-  // Strictly ONE flat <span class="thai-cluster"> with unbroken textContent per grapheme cluster
-  // NEVER nest inner character spans or split colors inside a cluster (preserves HarfBuzz mkmk)
-  const frag = document.createDocumentFragment();
-  for (const cluster of clusters) {
-    const span = document.createElement('span');
-    span.textContent = cluster.text;
+    showScreen('game');
+    renderActiveWord();
+    renderHelperStrip();
+    updateKeyboardGuide();
+    updateViewportAndScroll(false);
+    positionCaret();
 
-    if (cursor > cluster.endIdx) {
-      span.className = 'thai-cluster thai-cluster-done';
-    } else if (cursor >= cluster.startIdx && cursor <= cluster.endIdx) {
-      span.className = state.hasErrorOnChar
-        ? 'thai-cluster thai-cluster-active thai-cluster-error animate-word-shake'
-        : 'thai-cluster thai-cluster-active';
-    } else {
-      span.className = 'thai-cluster thai-cluster-pending';
+    requestAnimationFrame(() => {
+      if (!state.isPlaying || state.typingStyle !== 'MULTI_WORD') return;
+      updateViewportAndScroll(false);
+      positionCaret();
+    });
+
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        if (!state.isPlaying || state.currentScreen !== 'game' || state.typingStyle !== 'MULTI_WORD') return;
+        updateViewportAndScroll(false);
+        positionCaret();
+      });
     }
-
-    frag.appendChild(span);
   }
-  els.currentWordDisplay.replaceChildren(frag);
-
-  // Character-by-character pill bar below focus word showing exact sub-character progress
-  const pillsHtml = state.currentChars
-    .map((ch, idx) => {
-      const label = COMBINING_MARKS.has(ch) ? `◌${ch}` : ch;
-      let cls = 'bg-slate-100 text-slate-500 border-slate-200';
-      if (idx < cursor) {
-        cls = 'bg-emerald-50 text-emerald-700 border-emerald-300 font-bold';
-      } else if (idx === cursor) {
-        cls = state.hasErrorOnChar
-          ? 'bg-rose-600 text-white border-rose-700 font-extrabold scale-105 shadow-xs'
-          : 'bg-blue-600 text-white border-blue-700 font-extrabold scale-105 shadow-xs';
-      }
-      return `<span class="inline-flex items-center justify-center min-w-[26px] h-7 px-1.5 rounded-lg border text-xs leading-none transition-transform ${cls}">${escapeHtml(label)}</span>`;
-    })
-    .join('');
-  els.charStepStrip.innerHTML = pillsHtml;
-
-  // Next 2 preview words
-  const next1 = state.words[(state.wordIndex + 1) % state.words.length] || '';
-  const next2 = state.words[(state.wordIndex + 2) % state.words.length] || '';
-  els.nextWordsPreview.innerHTML = `
-    <span class="text-xs font-bold uppercase tracking-wider text-slate-300">คำถัดไป:</span>
-    <span>${escapeHtml(next1)}</span>
-    <span class="text-slate-300">•</span>
-    <span class="opacity-70">${escapeHtml(next2)}</span>
-  `;
 }
 
 function updateLiveMetricsUI() {
   if (!state.timerStarted) return;
   const elapsedSec = Math.max(1, (performance.now() - state.startedAtMs) / 1000);
   const durationMin = Math.max(elapsedSec / 60, 1 / 60);
-  const netWpm = (state.correctChars / 5) / durationMin;
-  const acc = state.totalKeystrokes > 0 ? (state.correctChars / state.totalKeystrokes) * 100 : 100;
+  const { correctChars, totalKeystrokes } = getLiveScoringCounts();
+  const netWpm = (correctChars / 5) / durationMin;
+  const acc = totalKeystrokes > 0 ? (correctChars / totalKeystrokes) * 100 : 100;
 
   els.hudWpm.textContent = String(Math.round(netWpm));
   els.hudAcc.textContent = `${Math.round(acc)}%`;
@@ -640,6 +1111,7 @@ function startCountdownTimer() {
   state.timerStarted = true;
   state.startedAtMs = performance.now();
   els.startPromptHint.classList.add('hidden');
+  els.singleStartHint.classList.add('hidden');
 
   const totalSec = state.session.duration_sec;
 
@@ -770,65 +1242,36 @@ function updateKeyDebugger(event, expectedChar, resolvedChar, capsLockOn) {
     `<span>isComposing=<strong>${Boolean(event.isComposing)}</strong></span>`,
     `<span>resolvedChar=<strong class="text-emerald-300">${escapeHtml(JSON.stringify(resolvedChar || ''))}</strong></span>`,
     `<span>expectedChar=<strong class="text-white">${escapeHtml(JSON.stringify(expectedChar || ''))}</strong> (${escapeHtml(expCode)})</span>`,
+    `<span>bs=<strong class="text-amber-200">${state.backspaceCount}</strong></span>`,
   ].join('');
   renderKeyDebugHistory();
 }
 
-function triggerWordShake() {
-  els.wordCard.classList.remove('animate-word-shake', 'border-rose-300');
-  void els.wordCard.offsetWidth;
-  els.wordCard.classList.add('animate-word-shake', 'border-rose-300');
+function triggerActiveWordShake() {
+  const entry = getActiveWordEntry();
+  if (!entry) return;
+  entry.el.classList.remove('animate-word-shake');
+  void entry.el.offsetWidth;
+  entry.el.classList.add('animate-word-shake');
 
   clearTimeout(state.shakeTimer);
   state.shakeTimer = setTimeout(() => {
-    els.wordCard.classList.remove('animate-word-shake', 'border-rose-300');
+    entry.el.classList.remove('animate-word-shake');
   }, 260);
 }
 
-function advanceWord() {
-  state.wordsCompleted += 1;
-  state.wordIndex += 1;
-  if (state.wordIndex >= state.words.length) {
-    state.words = getWordsForSession(state.session.stage_id, state.session.mode);
-    state.wordIndex = 0;
-  }
-  loadCurrentWord(state.words[state.wordIndex]);
-}
-
-function handleGameKeydown(event) {
-  if (state.currentScreen !== 'game') return;
-
-  // Toggle built-in Live Key Debugger via (Ctrl + Alt + KeyD) OR F2 using e.code only (EN & TH safe, works before timer starts)
-  if ((event.ctrlKey && event.altKey && event.code === 'KeyD') || event.code === 'F2') {
-    event.preventDefault();
-    toggleKeyDebugger();
-    return;
-  }
-
-  if (!state.isPlaying) return;
-
+function handleSingleWordKeydown(event, capsLockOn) {
   const expectedChar = state.currentChars[state.charIndex];
-  const capsLockOn = typeof event.getModifierState === 'function' && event.getModifierState('CapsLock');
 
-  // Update CapsLock visual indicator immediately on CapsLock key press
-  if (event.key === 'CapsLock') {
-    if (capsLockOn) showCapsLockWarning(false);
-    else hideCapsLockWarning();
+  // Ignore Backspace & Spacebar navigation/scroll in SINGLE_WORD Strict-Stop mode
+  if (event.code === 'Backspace') {
+    event.preventDefault();
     updateKeyDebugger(event, expectedChar, '', capsLockOn);
     return;
   }
 
-  // Never block browser/system shortcuts (F5, F12, Ctrl+R, etc.)
-  if (event.ctrlKey || event.altKey || event.metaKey) return;
-  if (/^F\d+$/.test(event.key)) return;
-
-  // Ignore pure modifiers & Dead keys (do NOT block event.isComposing unless key === 'Dead')
-  if (event.key === 'Dead') {
-    updateKeyDebugger(event, expectedChar, '', capsLockOn);
-    return;
-  }
   if (IGNORED_KEYS.has(event.key)) {
-    if (event.key === 'Tab' || event.key === 'Backspace') event.preventDefault();
+    if (event.key === 'Tab') event.preventDefault();
     updateKeyDebugger(event, expectedChar, '', capsLockOn);
     return;
   }
@@ -836,7 +1279,6 @@ function handleGameKeydown(event) {
   const physicalEntry = KEDMANEE_CODE_MAP.get(event.code);
   const expectedKeyInfo = expectedChar ? KEDMANEE_CHAR_MAP.get(expectedChar) : null;
 
-  // Prevent browser quick-find / scrolling / Shift+Key hijacking on active typing keys
   if (
     physicalEntry ||
     event.shiftKey ||
@@ -854,14 +1296,14 @@ function handleGameKeydown(event) {
   const isLatinKey = /^[a-zA-Z]$/.test(event.key);
   const isExpectedThai = /[\u0E00-\u0E7F]/.test(expectedChar);
 
-  // Language Guard: Latin letter when Thai character is expected (NO accuracy penalty)
+  // Language Guard (NO accuracy penalty)
   if (isExpectedThai && isLatinKey) {
     updateKeyDebugger(event, expectedChar, event.key, capsLockOn);
     triggerLanguageWarning();
     return;
   }
 
-  // CapsLock Guard: detect inverted Shift layer on the exact target key without penalizing accuracy
+  // CapsLock Guard (NO accuracy penalty)
   const matchesTargetPhysicalAndShift =
     Boolean(expectedKeyInfo) &&
     event.code === expectedKeyInfo.code &&
@@ -880,11 +1322,7 @@ function handleGameKeydown(event) {
     hideCapsLockWarning();
   }
 
-  // Bulletproof Thai Shifted Character Resolution:
-  // 1) Normal event.key
-  // 2) Fallback via physical event.code + event.shiftKey in KEDMANEE_ROWS when:
-  //    - event.key is 'Process' / 'Unidentified' / empty, OR
-  //    - physical code & shift match expectedChar AND event.key is NOT a Latin letter
+  // Bulletproof Thai Shifted Character Resolution
   let typedChar = event.key;
   if (isRawProcessOrEmpty && physicalEntry) {
     typedChar = resolveKedmaneeChar(event.code, Boolean(event.shiftKey));
@@ -906,10 +1344,8 @@ function handleGameKeydown(event) {
     startCountdownTimer();
   }
 
-  state.totalKeystrokes += 1;
-
   if (typedChar === expectedChar) {
-    state.correctChars += 1;
+    state.singleCorrectChars += 1;
     state.currentCombo += 1;
     if (state.currentCombo > state.maxCombo) {
       state.maxCombo = state.currentCombo;
@@ -920,13 +1356,13 @@ function handleGameKeydown(event) {
     state.charIndex += 1;
     if (state.charIndex >= state.currentChars.length) {
       soundEngine.playWordComplete();
-      advanceWord();
+      advanceSingleWord();
     } else {
       soundEngine.playCorrect();
     }
 
-    renderWordZone();
-    state.keyboard.highlightTarget(state.currentChars[state.charIndex]);
+    renderSingleWordZone();
+    updateKeyboardGuide();
   } else {
     state.errorKeystrokes += 1;
     state.currentCombo = 0;
@@ -935,11 +1371,280 @@ function handleGameKeydown(event) {
 
     state.keyboard.flashKeyPress(event.code, false);
     soundEngine.playError();
-    renderWordZone();
-    triggerWordShake();
+    renderSingleWordZone();
+    triggerSingleWordCardShake();
   }
 
   updateLiveMetricsUI();
+}
+
+function handleMultiWordKeydown(event, capsLockOn) {
+  const entry = getActiveWordEntry();
+  if (!entry) return;
+
+  const expectedChars = entry.chars;
+  const nextIdx = state.typedChars.length;
+  const expectedChar = nextIdx < expectedChars.length ? expectedChars[nextIdx] : ' ';
+
+  // -------------------------------------------------------------------------
+  // 1) Backspace (Must-Fix correction inside active word only; never counts as error)
+  // -------------------------------------------------------------------------
+  if (event.code === 'Backspace') {
+    event.preventDefault();
+    updateKeyDebugger(event, expectedChar, 'Backspace', capsLockOn);
+
+    if (state.typedChars.length === 0) {
+      return;
+    }
+
+    const prevCorrectPrefix = getActiveCorrectPrefixCount();
+    const removedIdx = state.typedChars.length - 1;
+    state.typedChars.pop();
+    state.backspaceCount += 1;
+
+    // Prevent combo farming by deleting & re-typing already-correct characters
+    if (removedIdx < prevCorrectPrefix) {
+      state.currentCombo = Math.max(0, state.currentCombo - 1);
+    }
+
+    clearSpaceBlockedHint();
+    soundEngine.playBackspace();
+    state.keyboard.flashKeyPress('Backspace', 'neutral');
+
+    renderActiveWord();
+    updateViewportAndScroll(true);
+    positionCaret();
+    renderHelperStrip();
+    updateKeyboardGuide();
+    updateLiveMetricsUI();
+    return;
+  }
+
+  // -------------------------------------------------------------------------
+  // 2) Spacebar (Validate & advance word ONLY when 100% correctly typed; never counts as Thai char)
+  // -------------------------------------------------------------------------
+  if (event.code === 'Space') {
+    event.preventDefault();
+    updateKeyDebugger(event, expectedChar, ' ', capsLockOn);
+
+    if (state.typedChars.join('') === entry.word) {
+      entry.el.classList.add('mt-word-completed');
+      for (const span of entry.clusterEls) {
+        span.className = 'thai-cluster mt-cluster';
+      }
+      entry.extraEl.textContent = '';
+      entry.extraEl.classList.add('hidden');
+      els.typingCanvas.classList.remove('mt-canvas-error');
+
+      state.completedCorrectChars += expectedChars.length;
+      state.wordsCompleted += 1;
+      state.typedChars = [];
+      state.wordIndex += 1;
+      clearSpaceBlockedHint();
+
+      ensureUpcomingWords();
+      soundEngine.playWordComplete();
+      state.keyboard.flashKeyPress('Space', true);
+
+      renderActiveWord();
+      updateViewportAndScroll(true);
+      positionCaret();
+      renderHelperStrip();
+      updateKeyboardGuide();
+      updateLiveMetricsUI();
+    } else {
+      const hasErr = hasActiveWordError();
+      state.spaceBlockedReason = hasErr ? 'error' : 'incomplete';
+      clearTimeout(state.spaceBlockedTimer);
+      state.spaceBlockedTimer = setTimeout(() => {
+        state.spaceBlockedReason = null;
+        renderHelperStrip();
+      }, 2200);
+
+      soundEngine.playError();
+      state.keyboard.flashKeyPress('Space', false);
+      triggerActiveWordShake();
+      renderHelperStrip();
+      if (hasErr) {
+        state.keyboard.highlightBackspace();
+      }
+    }
+    return;
+  }
+
+  // Ignore non-character navigation & modifier keys
+  if (IGNORED_KEYS.has(event.key)) {
+    if (event.key === 'Tab') event.preventDefault();
+    updateKeyDebugger(event, expectedChar, '', capsLockOn);
+    return;
+  }
+
+  const physicalEntry = KEDMANEE_CODE_MAP.get(event.code);
+  const expectedTargetChar = nextIdx < expectedChars.length ? expectedChars[nextIdx] : null;
+  const expectedKeyInfo = expectedTargetChar ? KEDMANEE_CHAR_MAP.get(expectedTargetChar) : null;
+
+  if (
+    physicalEntry ||
+    event.shiftKey ||
+    event.code === 'Slash' ||
+    event.code === 'Quote'
+  ) {
+    event.preventDefault();
+  }
+
+  const isRawProcessOrEmpty =
+    !event.key || event.key === 'Process' || event.key === 'Unidentified';
+  const isLatinKey = /^[a-zA-Z]$/.test(event.key);
+
+  // Language Guard: Latin letter while typing Thai words (NO accuracy penalty, NO typedChars mutation)
+  if (isLatinKey) {
+    updateKeyDebugger(event, expectedChar, event.key, capsLockOn);
+    triggerLanguageWarning();
+    return;
+  }
+
+  // CapsLock Guard: detect inverted Shift layer on the exact target key without penalizing accuracy
+  const matchesTargetPhysicalAndShift =
+    Boolean(expectedKeyInfo) &&
+    event.code === expectedKeyInfo.code &&
+    Boolean(event.shiftKey) === expectedKeyInfo.needsShift;
+
+  if (
+    capsLockOn &&
+    expectedTargetChar &&
+    matchesTargetPhysicalAndShift &&
+    event.key !== expectedTargetChar &&
+    !isRawProcessOrEmpty
+  ) {
+    updateKeyDebugger(event, expectedChar, event.key, capsLockOn);
+    soundEngine.playError();
+    showCapsLockWarning(false);
+    return;
+  }
+
+  if (capsLockOn) {
+    showCapsLockWarning(true);
+  } else {
+    hideCapsLockWarning();
+  }
+
+  // Bulletproof Thai Shifted Character Resolution
+  let typedChar = event.key;
+  if (isRawProcessOrEmpty && physicalEntry) {
+    typedChar = resolveKedmaneeChar(event.code, Boolean(event.shiftKey));
+  } else if (expectedTargetChar && typedChar !== expectedTargetChar && matchesTargetPhysicalAndShift && !isLatinKey) {
+    typedChar = resolveKedmaneeChar(event.code, Boolean(event.shiftKey));
+  }
+
+  updateKeyDebugger(event, expectedChar, typedChar, capsLockOn);
+
+  if (!typedChar || typedChar.length !== 1) return;
+
+  if (!els.langWarningBanner.classList.contains('hidden')) {
+    clearTimeout(state.langBannerTimer);
+    els.langWarningBanner.classList.add('hidden');
+    restoreGuideBadgeIfNeeded();
+  }
+
+  // First-Keystroke Timer starts on first valid Thai character
+  if (!state.timerStarted) {
+    startCountdownTimer();
+    els.mtCaret.classList.remove('mt-caret-blink');
+  }
+
+  clearSpaceBlockedHint();
+
+  // Enforce +3 overflow cap past expected word length
+  if (state.typedChars.length >= expectedChars.length + MAX_OVERFLOW_CHARS) {
+    soundEngine.playError();
+    state.keyboard.flashKeyPress(event.code, false);
+    triggerActiveWordShake();
+    renderHelperStrip();
+    updateKeyboardGuide();
+    return;
+  }
+
+  // Push typed char & evaluate strictly against canonical Thai char order
+  const allPrecedingCorrect = !hasActiveWordError();
+  state.typedChars.push(typedChar);
+  const idx = state.typedChars.length - 1;
+  const isCorrect =
+    allPrecedingCorrect &&
+    idx < expectedChars.length &&
+    typedChar === expectedChars[idx];
+
+  if (isCorrect) {
+    state.currentCombo += 1;
+    if (state.currentCombo > state.maxCombo) {
+      state.maxCombo = state.currentCombo;
+    }
+    soundEngine.playCorrect();
+    state.keyboard.flashKeyPress(event.code, true);
+  } else {
+    state.currentCombo = 0;
+    state.errorKeystrokes += 1;
+    const targetWeakChar = expectedChars[Math.min(idx, expectedChars.length - 1)];
+    if (targetWeakChar) {
+      state.weakKeys[targetWeakChar] = (state.weakKeys[targetWeakChar] || 0) + 1;
+    }
+    soundEngine.playError();
+    state.keyboard.flashKeyPress(event.code, false);
+    triggerActiveWordShake();
+  }
+
+  renderActiveWord();
+  updateViewportAndScroll(true);
+  positionCaret();
+  renderHelperStrip();
+  updateKeyboardGuide();
+  updateLiveMetricsUI();
+}
+
+function handleGameKeydown(event) {
+  if (state.currentScreen !== 'game') return;
+
+  // Toggle built-in Live Key Debugger via (Ctrl + Alt + KeyD) OR F2 using e.code only (EN & TH safe, works before timer starts)
+  if ((event.ctrlKey && event.altKey && event.code === 'KeyD') || event.code === 'F2') {
+    event.preventDefault();
+    toggleKeyDebugger();
+    return;
+  }
+
+  if (!state.isPlaying) return;
+
+  const capsLockOn = typeof event.getModifierState === 'function' && event.getModifierState('CapsLock');
+
+  // Update CapsLock visual indicator immediately on CapsLock key press
+  if (event.key === 'CapsLock') {
+    if (capsLockOn) showCapsLockWarning(false);
+    else hideCapsLockWarning();
+    const expectedForDebug =
+      state.typingStyle === 'SINGLE_WORD'
+        ? state.currentChars[state.charIndex]
+        : (getActiveWordEntry()?.chars[state.typedChars.length] || ' ');
+    updateKeyDebugger(event, expectedForDebug, '', capsLockOn);
+    return;
+  }
+
+  // Never block browser/system shortcuts (F5, F12, Ctrl+R, etc.)
+  if (event.ctrlKey || event.altKey || event.metaKey) return;
+  if (/^F\d+$/.test(event.key)) return;
+
+  // Ignore Dead keys (do NOT block event.isComposing unless key === 'Dead')
+  if (event.key === 'Dead') {
+    const expectedForDebug =
+      state.typingStyle === 'SINGLE_WORD'
+        ? state.currentChars[state.charIndex]
+        : (getActiveWordEntry()?.chars[state.typedChars.length] || ' ');
+    updateKeyDebugger(event, expectedForDebug, '', capsLockOn);
+    return;
+  }
+
+  if (state.typingStyle === 'SINGLE_WORD') {
+    handleSingleWordKeydown(event, capsLockOn);
+  } else {
+    handleMultiWordKeydown(event, capsLockOn);
+  }
 }
 
 // ============================================================================
@@ -964,12 +1669,13 @@ function renderStarsSvg(count) {
 function buildSubmissionPayload(actualDurationSec) {
   const durationActualSec = Math.max(1, Math.min(state.session.duration_sec, Math.round(actualDurationSec)));
   const durationMin = Math.max(durationActualSec / 60, 1 / 60);
+  const { correctChars, totalKeystrokes } = getLiveScoringCounts();
 
-  const grossCpmRaw = state.totalKeystrokes / durationMin;
-  const netCpmRaw = state.correctChars / durationMin;
-  const grossWpmRaw = (state.totalKeystrokes / 5) / durationMin;
-  const netWpmRaw = (state.correctChars / 5) / durationMin;
-  const accuracyPctRaw = state.totalKeystrokes > 0 ? (state.correctChars / state.totalKeystrokes) * 100 : 0;
+  const grossCpmRaw = totalKeystrokes / durationMin;
+  const netCpmRaw = correctChars / durationMin;
+  const grossWpmRaw = (totalKeystrokes / 5) / durationMin;
+  const netWpmRaw = (correctChars / 5) / durationMin;
+  const accuracyPctRaw = totalKeystrokes > 0 ? (correctChars / totalKeystrokes) * 100 : 0;
 
   const shiftNo = resolveStudentShift(state.selectedStudent, state.students.length);
 
@@ -979,8 +1685,8 @@ function buildSubmissionPayload(actualDurationSec) {
     p_student_id: state.selectedStudent.student_id,
     p_shift_no: shiftNo,
     p_duration_actual_sec: durationActualSec,
-    p_total_keystrokes: state.totalKeystrokes,
-    p_correct_chars: state.correctChars,
+    p_total_keystrokes: totalKeystrokes,
+    p_correct_chars: correctChars,
     p_error_keystrokes: state.errorKeystrokes,
     p_words_completed: state.wordsCompleted,
     p_gross_cpm: roundTo(grossCpmRaw, 2),
@@ -1244,6 +1950,12 @@ function bindEvents() {
   });
 
   window.addEventListener('keydown', handleGameKeydown);
+  window.addEventListener('resize', () => {
+    if (state.isPlaying && state.currentScreen === 'game' && state.typingStyle === 'MULTI_WORD') {
+      updateViewportAndScroll(false);
+      positionCaret();
+    }
+  });
 
   els.summaryRetryBtn.addEventListener('click', () => {
     if (state.lastPayload) {

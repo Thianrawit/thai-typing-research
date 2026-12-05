@@ -74,22 +74,22 @@ function buildVariablesTabHtml() {
     {
       col: 'total_keystrokes',
       group: 'typing_logs',
-      desc: 'จำนวนการกดแป้นทั้งหมด (correct_chars + error_keystrokes) ไม่นับปุ่มภาษาอังกฤษที่ถูก Language Guard ดักไว้',
+      desc: 'จำนวนการกดแป้นทั้งหมด (correct_chars + error_keystrokes) โดยไม่นับปุ่ม Backspace ปุ่ม Spacebar และปุ่มภาษาอังกฤษที่ถูก Language Guard ดักไว้ (ใช้เกณฑ์เดียวกันทั้ง 2 ระยะ)',
     },
     {
       col: 'correct_chars',
       group: 'typing_logs',
-      desc: 'จำนวนอักขระที่พิมพ์ถูกต้องและเคอร์เซอร์เลื่อนผ่านจริง (นับพยัญชนะ สระ วรรณยุกต์ และตัวการันต์เป็น 1 อักขระเท่ากัน)',
+      desc: 'จำนวนอักขระที่พิมพ์ถูกต้องและยืนยันจริง — ระยะที่ 1 (ด่าน 1–4) นับอักขระที่กดถูกผ่าน Strict-Stop ส่วนระยะที่ 2 (ด่าน 5–10 และแบบทดสอบ) นับคำที่ผ่านด้วย Spacebar รวมกับส่วนต้นที่ถูกต่อเนื่องของคำปัจจุบัน เพื่อป้องกันการปั๊มคะแนนจากการพิมพ์แล้วลบซ้ำ (นับพยัญชนะ สระ วรรณยุกต์ และตัวการันต์เป็น 1 อักขระเท่ากัน)',
     },
     {
       col: 'error_keystrokes',
       group: 'typing_logs',
-      desc: 'จำนวนครั้งที่กดผิดในโหมด Strict-Stop ก่อนจะแก้ไขให้ถูกต้อง',
+      desc: 'จำนวนครั้งที่กดแป้นผิดในทั้ง 2 โหมด (Strict-Stop ทีละคำ และพิมพ์ต่อเนื่อง Must-Fix Backspace) โดยปุ่ม Backspace และ Spacebar ไม่ถูกนับเป็นการกดผิดซ้ำซ้อน',
     },
     {
       col: 'words_completed',
       group: 'typing_logs',
-      desc: 'จำนวนคำศัพท์ที่พิมพ์จบสมบูรณ์ครบทุกอักขระ',
+      desc: 'จำนวนคำศัพท์ที่พิมพ์ถูกต้องครบทุกอักขระ (เปลี่ยนคำอัตโนมัติในด่าน 1–4 และยืนยันผ่านคำด้วย Spacebar ในด่าน 5–10 รวมถึงรอบทดสอบ)',
     },
     {
       col: 'max_combo',
@@ -229,7 +229,7 @@ function buildFormulasTabHtml() {
       no: '3',
       title: 'ความเร็วอักขระสุทธิต่อนาที (Net CPM)',
       body: `<span class="font-mono font-bold text-emerald-800">Net CPM =</span>${buildFractionHtml('correct_chars', 'Duration (min)')}`,
-      note: 'นับเฉพาะอักขระที่พิมพ์ถูกต้องและผ่านการตรวจ Strict-Stop',
+      note: 'นับเฉพาะอักขระที่ยืนยันถูกต้องจริง (ไม่นับ Backspace/Spacebar และป้องกันการปั๊มคะแนนจากการลบพิมพ์ซ้ำ)',
     },
     {
       no: '4',
@@ -282,17 +282,20 @@ function buildFormulasTabHtml() {
       <div class="p-5 rounded-2xl bg-amber-50 border-2 border-amber-200 space-y-2.5">
         <div class="flex items-center gap-2 text-amber-900">
           ${icon('bookOpen', 'w-5 h-5 text-amber-700')}
-          <h3 class="text-sm md:text-base font-extrabold">เหตุผลทางวิชาการของสูตร Net WPM ในโหมด Strict-Stop</h3>
+          <h3 class="text-sm md:text-base font-extrabold">เหตุผลทางวิชาการของสูตร Net WPM และการออกแบบโครงสร้างช่วยเรียนรู้ 2 ระยะ (2-Phase Scaffolding)</h3>
         </div>
         <ul class="space-y-2 text-xs md:text-sm text-amber-950 leading-relaxed list-disc pl-5">
           <li>
             <strong>มาตรฐาน 5 อักขระ = 1 คำมาตรฐานภาษาไทย:</strong> เนื่องจากภาษาไทยไม่มีการเว้นวรรคระหว่างคำ การแปลงจำนวนอักขระด้วยตัวหารคงที่ 5 ช่วยให้เทียบเคียงความเร็วระหว่างชุดคำศัพท์ที่มีความยาวต่างกันได้อย่างเป็นมาตรฐานสากล
           </li>
           <li>
-            <strong>โหมดบังคับแก้คำผิด (Strict-Stop Mode):</strong> ระบบบังคับให้นักเรียนแก้ไขตัวอักษรที่กดผิดจนถูกต้องก่อนเคอร์เซอร์จะเลื่อนผ่าน ดังนั้นเมื่อหมดเวลาจึงไม่มีคำผิดคงค้างในข้อความผลลัพธ์ (Uncorrected Errors = 0)
+            <strong>ระยะที่ 1 (ด่านที่ 1–4 — โหมดฝึกทีละคำ / Single-Word Strict-Stop):</strong> ฝึกจดจำตำแหน่งแป้นพิมพ์และลำดับการพิมพ์พยัญชนะ สระบน-ล่าง และวรรณยุกต์ทีละคำพร้อมไฟนำทางเต็มรูปแบบ เคอร์เซอร์เดินหน้าเฉพาะเมื่อกดถูกต้องและเปลี่ยนคำอัตโนมัติ ช่วยลดภาระทางปัญญา (Cognitive Load) ของผู้เรียนระดับ ป.6 ในช่วงเริ่มต้น
           </li>
           <li>
-            <strong>หลีกเลี่ยงการลงโทษซ้ำซ้อนและปัญหา Floor Effect:</strong> การกดผิดทุกครั้งลงโทษผู้เรียนผ่านเวลาจริงที่สูญเสียไปแล้วและสะท้อนโดยตรงในค่า <span class="font-mono font-bold">Accuracy %</span> หากนำสูตรพิมพ์ดีดแบบปล่อยไหล (<span class="font-mono">Gross WPM - Errors/min</span> ซึ่งหัก 5 อักขระต่อการกดผิด 1 ครั้ง) มาใช้ จะเกิดการหักคะแนนซ้ำซ้อนจนทำให้เกิดภาวะ <strong>Floor Effect</strong> กล่าวคือ นักเรียนที่มีความแม่นยำไม่เกินร้อยละ 80 จะถูกกดค่า Net WPM ลงเป็น 0.00 ทั้งหมด ทำให้ไม่สามารถจำแนกพัฒนาการจริงระหว่าง Pretest และ Posttest ได้
+            <strong>ระยะที่ 2 (ด่านที่ 5–10) และชุดทดสอบมาตรฐาน (PRETEST / POSTTEST — โหมดพิมพ์ต่อเนื่องบังคับแก้คำผิด / Must-Fix Backspace):</strong> ฝึกพิมพ์ต่อเนื่องหลายคำบนหน้าจอแบบ 3 บรรทัดเสมือนการใช้งานจริง เมื่อพิมพ์ผิดตัวอักษรจะขึ้นสีแดงและต้องกด <span class="font-mono font-bold">Backspace</span> ลบแก้ไขจนถูกต้องทั้งหมดก่อนกด <span class="font-mono font-bold">Spacebar</span> ข้ามคำ ส่งผลให้ทั้ง 2 ระยะมีคำผิดคงค้างเป็นศูนย์เหมือนกัน (<span class="font-mono font-bold">Uncorrected Errors = 0</span>) และใช้สูตรคำนวณมาตรฐานเดียวกัน 100%
+          </li>
+          <li>
+            <strong>ไม่นับ Backspace/Spacebar ซ้ำซ้อน ป้องกันการปั๊มคะแนน และเลี่ยงภาวะ Floor Effect:</strong> ปุ่ม <span class="font-mono font-bold">Backspace</span> และ <span class="font-mono font-bold">Spacebar</span> ไม่ถูกนับเป็นอักขระภาษาไทยใน <span class="font-mono font-bold">correct_chars</span> และไม่ถูกหักซ้ำเป็น <span class="font-mono font-bold">error_keystrokes</span> โดยในโหมดพิมพ์ต่อเนื่องระบบคำนวณ <span class="font-mono font-bold">correct_chars</span> จากอักขระที่ยืนยันถูกต้องจริงเท่านั้น (ป้องกันการพิมพ์แล้วลบซ้ำเพื่อปั๊ม WPM) และใช้ <span class="font-mono font-bold">Net WPM = (correct_chars / 5) / Duration (min)</span> เพื่อหลีกเลี่ยงภาวะ <strong>Floor Effect</strong> จากสูตรหัก 5 อักขระต่อความผิด 1 ครั้ง
           </li>
         </ul>
       </div>
@@ -409,8 +412,8 @@ function buildIntegrityTabHtml() {
   const controls = [
     {
       no: '1',
-      title: 'Strict-Stop Mode & Canonical Thai Unicode Order',
-      desc: 'ตรวจจับอักขระทีละตัวตามลำดับมาตรฐานภาษาไทย (พยัญชนะ ตามด้วยสระบนหรือล่าง และวรรณยุกต์) โดยเคอร์เซอร์จะเดินหน้าเมื่อกดถูกเท่านั้น ส่วนการแสดงผลบนจอจัดกลุ่มเป็น Thai Grapheme Cluster ด้วย Intl.Segmenter เพื่อคงการจัดวางสระและวรรณยุกต์ตามมาตรฐาน OpenType อย่างสมบูรณ์',
+      title: '2-Phase Scaffolding Engine & Canonical Thai Unicode Order',
+      desc: 'แบ่งการฝึกเป็น 2 ระยะอย่างเป็นระบบ: ระยะที่ 1 (ด่าน 1–4) ใช้โหมดฝึกทีละคำแบบ Strict-Stop พร้อมไฟนำทางเต็มรูปแบบเพื่อสร้างความจำตำแหน่งนิ้วและลำดับสระ-วรรณยุกต์ และระยะที่ 2 (ด่าน 5–10 รวมถึง PRETEST/POSTTEST) ใช้โหมดพิมพ์ต่อเนื่องหลายคำพร้อมบังคับแก้ไขคำผิดด้วย Backspace ก่อนกด Spacebar ข้ามคำ (Must-Fix Backspace) โดยทั้ง 2 ระยะแสดงผลเป็น Thai Grapheme Cluster ด้วย Intl.Segmenter มี Uncorrected Errors = 0 และใช้สูตรคำนวณมาตรฐานเดียวกัน 100%',
     },
     {
       no: '2',
@@ -419,8 +422,8 @@ function buildIntegrityTabHtml() {
     },
     {
       no: '3',
-      title: 'Research Integrity Lock (ล็อกปิดไฟนำทางในรอบทดสอบ)',
-      desc: 'เมื่อรอบการเล่นถูกตั้งค่าเป็นโหมด PRETEST หรือ POSTTEST ระบบจะปิดไฟนำทางบนแป้นพิมพ์จำลองและปุ่มช่วยยกแคร่ (Shift Hint) โดยอัตโนมัติ พร้อมใช้ชุดคำศัพท์ลำดับคงที่ (Deterministic Order) เพื่อควบคุมความยากให้เท่าเทียมกันทุกคน',
+      title: 'Research Integrity Lock (ล็อกปิดตัวช่วยทั้งหมดในรอบทดสอบ)',
+      desc: 'เมื่อรอบการเล่นถูกตั้งค่าเป็นโหมด PRETEST หรือ POSTTEST ระบบจะปิดไฟนำทางบนแป้นพิมพ์จำลอง ปุ่มช่วยยกแคร่ (Shift Hint) ไฮไลต์ปุ่ม Backspace/Space และซ่อนแถบช่วยลำดับสระวรรณยุกต์ทั้งหมดโดยอัตโนมัติ พร้อมใช้ชุดคำศัพท์ลำดับคงที่ (Deterministic Order) เพื่อควบคุมความยากให้เท่าเทียมกันทุกคน',
     },
     {
       no: '4',
@@ -481,16 +484,16 @@ function getThesisSummaryPlainText() {
     '',
     '1.3 ตัวแปรข้อมูลดิบและบริบทในฐานข้อมูล (typing_logs และ students)',
     '- duration_actual_sec: เวลาที่ใช้พิมพ์จริง (วินาที) นับจากแป้นแรกที่กด',
-    '- total_keystrokes: จำนวนการเคาะแป้นทั้งหมด (correct_chars + error_keystrokes) โดยไม่นับปุ่มภาษาอังกฤษที่ถูก Language Guard ดักไว้',
-    '- correct_chars: จำนวนอักขระที่พิมพ์ถูกต้องจริง (นับพยัญชนะ สระ วรรณยุกต์ และตัวการันต์เป็น 1 อักขระเท่ากัน)',
-    '- error_keystrokes: จำนวนครั้งที่กดผิดในโหมด Strict-Stop',
-    '- words_completed: จำนวนคำศัพท์ที่พิมพ์จบสมบูรณ์',
+    '- total_keystrokes: จำนวนการเคาะแป้นทั้งหมด (correct_chars + error_keystrokes) โดยไม่นับปุ่ม Backspace ปุ่ม Spacebar และปุ่มภาษาอังกฤษที่ถูก Language Guard ดักไว้',
+    '- correct_chars: จำนวนอักขระที่พิมพ์ถูกต้องและยืนยันจริง (ด่าน 1–4 นับอักขระที่ผ่าน Strict-Stop; ด่าน 5–10 และแบบทดสอบนับคำที่ผ่านด้วย Spacebar รวมส่วนต้นที่ถูกต่อเนื่องของคำปัจจุบัน เพื่อป้องกันการปั๊มคะแนนจากการพิมพ์แล้วลบซ้ำ)',
+    '- error_keystrokes: จำนวนครั้งที่กดแป้นผิดในทั้ง 2 โหมด (ไม่นับปุ่ม Backspace และ Spacebar เป็นความผิดซ้ำซ้อน)',
+    '- words_completed: จำนวนคำศัพท์ที่พิมพ์ถูกต้องครบทุกอักขระ (เปลี่ยนคำอัตโนมัติในด่าน 1–4 และยืนยันด้วย Spacebar ในด่าน 5–10 รวมถึงรอบทดสอบ)',
     '- max_combo: จำนวนอักขระที่พิมพ์ถูกต้องต่อเนื่องสูงสุดโดยไม่ผิดพลาด',
     '- eng_lang_warnings: จำนวนครั้งที่ผู้เรียนลืมสลับภาษาเป็นภาษาไทย (เก็บแยกเพื่อใช้อภิปรายผลในบทที่ 5 โดยไม่หักคะแนนความแม่นยำ)',
     '- weak_keys_json: ความถี่ของอักขระที่พิมพ์ผิดรายตัวในรูปแบบ JSON เพื่อวิเคราะห์จุดอ่อนเฉพาะแป้น',
     '- shift_no / device_tag / is_iep_excluded: ผลัดการเรียน (1 หรือ 2), รหัสเครื่องคอมพิวเตอร์ และธงเกณฑ์คัดกรองนักเรียนแผน IEP ในขั้นวิเคราะห์สถิติ',
     '',
-    '2. สูตรการคำนวณมาตรฐานโหมด Strict-Stop (5 อักขระ = 1 คำมาตรฐานภาษาไทย)',
+    '2. สูตรการคำนวณมาตรฐานระบบฝึก 2 ระยะ (2-Phase Scaffolding: 5 อักขระ = 1 คำมาตรฐานภาษาไทย)',
     '- Duration (min) = max(duration_actual_sec / 60, 1 / 60)',
     '- Gross CPM = total_keystrokes / Duration (min)',
     '- Net CPM = correct_chars / Duration (min)',
@@ -499,12 +502,12 @@ function getThesisSummaryPlainText() {
     '- Accuracy (%) = (correct_chars / total_keystrokes) x 100 (กรณี total_keystrokes = 0 มีค่าเท่ากับ 0)',
     '- ความสัมพันธ์เชื่อมโยง: Net WPM = Gross WPM x (Accuracy % / 100)',
     '',
-    'เหตุผลทางวิชาการ: เนื่องจากระบบทำงานในโหมด Strict-Stop ที่บังคับให้นักเรียนแก้ไขตัวอักษรที่กดผิดจนถูกต้องก่อนเคอร์เซอร์จะเลื่อนผ่าน จึงไม่มีคำผิดคงค้างในผลลัพธ์ (Uncorrected Errors = 0) และการกดผิดทุกครั้งได้ลงโทษผู้เรียนผ่านเวลาจริงที่เสียไปและสะท้อนในค่า Accuracy % แล้ว การใช้สูตร Net WPM = (correct_chars / 5) / Duration (min) จึงช่วยหลีกเลี่ยงการลงโทษซ้ำซ้อนและป้องกันภาวะ Floor Effect ที่มักเกิดขึ้นในสูตรหัก 5 อักขระต่อความผิด 1 ครั้ง (ซึ่งกดคะแนนผู้เรียนที่มีความแม่นยำไม่เกินร้อยละ 80 ลงเป็น 0.00 WPM ทั้งหมด)',
+    'เหตุผลทางวิชาการ (2-Phase Scaffolding Design): ระบบออกแบบการเรียนรู้แบบเสริมต่อการเรียนรู้ 2 ระยะ ได้แก่ ระยะที่ 1 (ด่านที่ 1–4) ฝึกจำตำแหน่งแป้นพิมพ์และลำดับสระ/วรรณยุกต์ทีละคำด้วยระบบ Strict-Stop พร้อมไฟนำทางเต็มรูปแบบ และระยะที่ 2 (ด่านที่ 5–10) รวมถึงชุดทดสอบมาตรฐาน (PRETEST/POSTTEST) พิมพ์ต่อเนื่องหลายคำบนหน้าจอพร้อมบังคับแก้ไขคำผิดด้วยปุ่ม Backspace ก่อนกด Spacebar ข้ามคำ (Must-Fix Backspace) ส่งผลให้ทั้ง 2 ระยะมีคำผิดคงค้างเป็นศูนย์เหมือนกัน (Uncorrected Errors = 0) และใช้สูตรคำนวณมาตรฐานเดียวกัน 100% โดยปุ่ม Backspace และ Spacebar ไม่ถูกนับเป็นอักขระภาษาไทยและไม่หักซ้ำเป็นความผิด พร้อมป้องกันการปั๊มคะแนนจากการลบพิมพ์ซ้ำ และหลีกเลี่ยงภาวะ Floor Effect จากสูตรหัก 5 อักขระต่อความผิด 1 ครั้ง',
     '',
     '3. กลไกควบคุมความเที่ยงตรงของระบบวิจัย',
-    '1) Strict-Stop Mode & Canonical Thai Unicode Order: ตรวจทีละอักขระตามลำดับมาตรฐานภาษาไทย (พยัญชนะ -> สระบน/ล่าง -> วรรณยุกต์) และแสดงผลเป็น Grapheme Cluster',
+    '1) 2-Phase Scaffolding & Canonical Thai Unicode Order: ระยะที่ 1 (ด่าน 1–4) ฝึกทีละคำแบบ Strict-Stop ระยะที่ 2 (ด่าน 5–10 และรอบทดสอบ) พิมพ์ต่อเนื่องหลายคำแบบ Must-Fix Backspace แสดงผลเป็น Grapheme Cluster ด้วย Intl.Segmenter ทั้งสองระยะ มี Uncorrected Errors = 0 และใช้สูตรคำนวณเดียวกัน 100%',
     '2) Language Guard: แจ้งเตือนเมื่อลืมเปลี่ยนภาษาเป็นไทยโดยไม่หักความแม่นยำและบันทึกความถี่แยกไว้',
-    '3) Research Integrity Lock: ปิดไฟนำทางและแถบช่วยปุ่ม Shift อัตโนมัติในโหมด PRETEST และ POSTTEST พร้อมใช้ลำดับคำศัพท์คงที่',
+    '3) Research Integrity Lock: ปิดไฟนำทาง แถบช่วยปุ่ม Shift ไฮไลต์ Backspace/Space และซ่อนแถบช่วยลำดับสระวรรณยุกต์ทั้งหมดอัตโนมัติในโหมด PRETEST และ POSTTEST พร้อมบังคับใช้โหมดพิมพ์ต่อเนื่องและลำดับคำศัพท์คงที่',
     '4) First-Keystroke Timer: เริ่มจับเวลาจริงเมื่อผู้เรียนกดแป้นพิมพ์แรก',
     '5) Session PIN & One-Attempt Lock: ควบคุมรอบฝึกด้วยรหัส PIN 4 หลัก และล็อกชื่อนักเรียนทันทีหลังส่งคะแนนเพื่อป้องกันการทำซ้ำ',
     '6) Inclusive Classroom & IEP Statistical Filter: จัดการเรียนรู้แบบเรียนรวมหน้างาน และรองรับการคัดกรองนักเรียนแผน IEP ออกตามเกณฑ์ Exclusion Criteria ในขั้นตอนวิเคราะห์ข้อมูลทางสถิติ',
@@ -651,7 +654,7 @@ export function initResearchInfoModal() {
                 ข้อมูลละเอียดและนิยามการคำนวณสำหรับงานวิจัย
               </h2>
               <p class="text-xs text-slate-500 mt-0.5">
-                เอกสารอ้างอิงตัวแปร สูตรคำนวณมาตรฐาน Strict-Stop และกลไกควบคุมความเที่ยงตรงของระบบ
+                เอกสารอ้างอิงตัวแปร สูตรคำนวณมาตรฐาน (2-Phase Scaffolding: ฝึกทีละคำ &amp; พิมพ์ต่อเนื่อง) และกลไกควบคุมความเที่ยงตรง
               </p>
             </div>
           </div>

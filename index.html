@@ -163,10 +163,11 @@
           <div class="w-9 h-9 rounded-xl bg-blue-600 text-white font-extrabold flex items-center justify-center text-sm shrink-0" id="hud-student-no">1</div>
           <div class="min-w-0">
             <div id="hud-student-name" class="font-bold text-slate-900 truncate text-sm md:text-base">ชื่อนักเรียน</div>
-            <div class="flex items-center gap-1.5 text-xs">
+            <div class="flex items-center gap-1.5 text-xs flex-wrap">
               <span id="hud-mode-badge" class="font-bold text-blue-700">ฝึกทักษะ</span>
               <span class="text-slate-300">•</span>
               <span id="hud-stage-badge" class="text-slate-500 truncate">ด่าน 1</span>
+              <span id="hud-engine-badge" class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800 whitespace-nowrap">โหมดฝึกทีละคำ</span>
             </div>
           </div>
         </div>
@@ -225,22 +226,47 @@
         <div id="guide-mode-badge" class="hidden inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-bold bg-slate-200 text-slate-700"></div>
       </div>
 
-      <!-- Word Focus Zone -->
-      <div class="flex-1 min-h-0 flex flex-col items-center justify-center">
-        <div id="word-card" class="w-full max-w-3xl bg-white rounded-3xl border-2 border-slate-200 shadow-sm px-6 py-4 text-center transition-colors">
-          <div id="current-word-display" class="thai-word-display py-4 text-5xl md:text-6xl select-none text-center"></div>
+      <!-- Dual-Engine Typing Canvas Zone (Engine A: SINGLE_WORD | Engine B: MULTI_WORD) -->
+      <div class="flex-1 min-h-0 flex flex-col items-center justify-center w-full">
+        <!-- Engine A: Single-Word Strict-Stop Focus Card (STAGE_1 - STAGE_4) -->
+        <div id="single-word-zone" class="hidden w-full flex flex-col items-center justify-center">
+          <div id="word-card" class="w-full max-w-3xl bg-white rounded-3xl border-2 border-slate-200 shadow-sm px-6 py-4 text-center transition-colors">
+            <div id="current-word-display" class="thai-word-display py-3 text-5xl md:text-6xl select-none text-center"></div>
 
-          <!-- Character-by-character sub-progress pill bar -->
-          <div id="char-step-strip" class="mt-0.5 flex items-center justify-center gap-1 flex-wrap min-h-[30px]"></div>
+            <!-- Character / Combining-mark sequence pill bar -->
+            <div id="char-step-strip" class="mt-0.5 flex items-center justify-center gap-1 flex-wrap min-h-[30px]"></div>
 
-          <!-- Next 2 preview words -->
-          <div id="next-words-preview" class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-center gap-5 text-lg md:text-xl font-semibold text-slate-400 select-none"></div>
+            <!-- Next 2 muted preview words -->
+            <div id="next-words-preview" class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-center gap-5 text-lg md:text-xl font-semibold text-slate-400 select-none"></div>
+          </div>
+
+          <div class="h-8 mt-2 flex items-center justify-center">
+            <p id="single-start-hint" class="inline-flex items-center gap-1.5 text-xs md:text-sm font-semibold text-blue-600 animate-pulse">
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.001M10 8h.001M14 8h.001M18 8h.001M8 12h.001M12 12h.001M16 12h.001M7 16h10"/></svg>
+              <span>กดแป้นตัวอักษรแรกเพื่อเริ่มจับเวลา...</span>
+            </p>
+          </div>
         </div>
 
-        <p id="start-prompt-hint" class="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 animate-pulse">
-          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.001M10 8h.001M14 8h.001M18 8h.001M8 12h.001M12 12h.001M16 12h.001M7 16h10"/></svg>
-          <span>กดแป้นตัวอักษรแรกเพื่อเริ่มจับเวลา...</span>
-        </p>
+        <!-- Engine B: Monkeytype-Style Inline Multi-Word Canvas (STAGE_5 - STAGE_10 & PRETEST / POSTTEST) -->
+        <div id="multi-word-zone" class="hidden w-full flex flex-col items-center justify-center">
+          <div id="typing-canvas" class="mt-canvas w-full max-w-5xl px-5 md:px-8 py-4 md:py-5">
+            <div id="mt-words-viewport" class="mt-words-viewport">
+              <div id="mt-words-track" class="mt-words-track">
+                <div id="mt-caret" class="mt-caret mt-caret-blink" aria-hidden="true"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Fixed-Height Helper Strip (Combining-Mark Sequence Pills / Error Hint / Start Prompt — Zero Layout Shift) -->
+          <div id="typing-helper-strip" class="w-full max-w-5xl h-9 mt-2 flex items-center justify-center">
+            <div id="helper-content" class="hidden flex items-center justify-center gap-1.5 flex-wrap"></div>
+            <p id="start-prompt-hint" class="inline-flex items-center gap-1.5 text-xs md:text-sm font-semibold text-blue-600 animate-pulse">
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.001M10 8h.001M14 8h.001M18 8h.001M8 12h.001M12 12h.001M16 12h.001M7 16h10"/></svg>
+              <span>กดแป้นตัวอักษรแรกเพื่อเริ่มจับเวลา • พิมพ์จบคำแล้วกดเว้นวรรค (Spacebar)</span>
+            </p>
+          </div>
+        </div>
       </div>
 
       <!-- Virtual Keyboard Zone -->
