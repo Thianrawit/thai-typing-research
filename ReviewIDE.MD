@@ -20,7 +20,51 @@
 
 ---
 
-## 2. Dual-Engine Thai Typing Architecture — 2-Phase Scaffolding (Revision 10)
+## 2. Full-Width Monkeytype Canvas, Thai Word-Boundary Wrapping & Midpoint Line-Scroll Engine (Revision 13)
+
+- **Full-Width 3-Line Monkeytype Geometry (`index.html`, `css/style.css`):**
+  - Expanded Screen 3 `<header>`/`<main>` (`max-w-[1360px]`) and `#multi-word-zone` / `#typing-canvas` / `#typing-helper-strip` to `w-full max-w-[1320px] mx-auto` with `px-8 md:px-10 py-5 md:py-6`, fitting cleanly inside `100vh` on `1280x720`–`1920x1080` without vertical scroll.
+  - Defined deterministic CSS geometry tokens (`--mt-font-size: clamp(1.65rem, 2.2vw, 2.1rem)`, `--mt-line-h: clamp(3.65rem, 4.7vw, 4.45rem)`, ratio `>= 2.1x`) and set `.mt-viewport` to exact `height: calc(var(--mt-line-h) * 3); overflow: hidden; padding: 0;` with zero half-clipped 4th line.
+- **Real Thai Word-Boundary Wrapping (`js/game.js`, `css/style.css`):**
+  - Switched `.mt-words-track` to flowing block inline text (`display: block; line-height: var(--mt-line-h); text-align: left;`) and `.mt-word` to `display: inline; margin-right: 0.95em;` for crisp Spacebar boundaries.
+  - Segmented each Thai token into real Thai words via `Intl.Segmenter('th', { granularity: 'word' })` (keeping `ๆ` and combining marks glued to preceding words) wrapped in `<span class="mt-subword">` (`display: inline-block; white-space: nowrap; margin: 0; padding: 0;`), with each Thai grapheme cluster rendered inside as ONE flat `<span class="thai-cluster">` text node — eliminating mid-word breaks (`โรงเรี|ยน`) while preserving native OpenType shaping (`ccmp`/`mark`/`mkmk`).
+- **Midpoint Active-Cluster Scroll & Deterministic Caret (`js/game.js`):**
+  - Replaced `offsetTop` scanning with `updateScrollAndCaret()` computing `relCenterY = ((elRect.top + elRect.bottom) / 2) - trackRect.top`, `visualLineIndex = Math.max(0, Math.floor(relCenterY / lineStep))`, and `targetScrollLines = visualLineIndex <= 1 ? 0 : (visualLineIndex - 1)` — translating `trackEl` ONLY when `targetScrollLines` changes and centering the `2.5px x 1.2em` yellow caret (`#facc15`) on `visualLineIndex * lineStep + (lineStep - caretHeight) / 2` with debounced `window.resize` and `document.fonts.ready` recalculation.
+- **Stage 9 Spelling Fix (`js/words.js`):**
+  - Corrected `'รีบอาบน้ำแปลงฟัน'` -> `'รีบอาบน้ำแปรงฟัน'` in `WORD_BANKS.STAGE_9`.
+
+---
+
+## 3. Previous Updates (Revision 12 — Natural Thai Phrase Spacing & Line-Wrapping Patch)
+
+- **Natural Thai Clause Passages & Inline Placeholder Expansion (`js/words.js`):**
+  - Upgraded `buildOrderedPassageTokens(stageId, student)` to support both standalone `'{STUDENT_NAME}'` token splicing (`formatStudentNameTokens`) and inline `'{STUDENT_NO_THAI}'` substitution inside clauses (`'เลขที่{STUDENT_NO_THAI}'` -> `'เลขที่หนึ่ง'`, `'เลขที่ยี่สิบเอ็ด'`).
+  - Replaced `WORD_BANKS.STAGE_9` (27 natural Thai daily-life/environment clauses) and `WORD_BANKS.STAGE_10` (25 natural personalized self-introduction & digital-citizenship clauses) with canonical Thai Unicode verified 100% against `KEDMANEE_CHAR_MAP` (`0` internal spaces, `0` unmapped chars, `0` malformed sequences).
+- **Natural Inline Line-Wrapping & Active-Cluster Scroll/Caret Tracking (`css/style.css`, `js/game.js`):**
+  - Added `.mt-passage-mode` modifier on `#mt-words-track` when `isOrderedPassage === true`: switches track to `display: block; text-align: left;`, phrase wrappers `.mt-word` to `position: static; display: inline; white-space: normal; margin-right: 0.75em;`, and `.thai-cluster` / `.mt-extra` to `display: inline-block; white-space: nowrap;` so long 35–75 char Thai clauses wrap cleanly between grapheme clusters without splitting vowels/tones or leaving awkward right gaps (while `STAGE_5`–`STAGE_8` & `PRETEST`/`POSTTEST` keep their existing word-block flex layout untouched).
+  - Refactored `positionCaret()` and `updateViewportAndScroll()` using `getActiveCaretTarget()` + `getOffsetInTrack()` to track the **active `.thai-cluster` / `.mt-extra` element's exact `offsetTop` and `offsetLeft`** directly relative to `#mt-words-track`, ensuring smooth line-by-line 3-line viewport scrolling and pixel-exact yellow caret alignment across wrapped long phrases, plus inline-block cluster shake in passage mode.
+
+---
+
+## 3. Previous Updates (Revision 11 — 3-Phase Progressive Scaffolding, Ordered Essay Passages & Personalization)
+
+- **Upgrade 1 & 2 Verification (`admin.html`, `js/admin.js`, `dashboard.html`, `js/dashboard.js`, `index.html`, `js/game.js`, `js/research-info.js`, `js/icons.js`):**
+  - Audited 100% of UI files for `"สัปดาห์"` -> `0` occurrences remain (all labels standardized to `"ครั้งที่"` / `"รายครั้ง"` while preserving `week_no` DB/RPC/CSV keys).
+  - Verified `"แก้ไขรอบ"` modal (`pencil` SVG) on Active Session card & Past Sessions rows calling `update_session_details` atomically with Thai error mapping and live log count sync.
+- **Upgrade 3 — 3-Phase Dual-Engine Stage Config & Typography (`js/config.js`, `css/style.css`, `js/game.js`):**
+  - Added `isOrderedPassage` across all 13 `STAGES`: `STAGE_1`–`STAGE_4` (`SINGLE_WORD`, `FULL`), `STAGE_5`–`STAGE_8` (`MULTI_WORD`, shuffled, `FULL`/`ON_ERROR`), `STAGE_9` (`MULTI_WORD`, `isOrderedPassage: true`, `"ด่าน 9: เรียงความชีวิตประจำวัน (พิมพ์ต่อเนื่องตามวรรคตอน)"`), `STAGE_10` (`MULTI_WORD`, `isOrderedPassage: true`, `hasPersonalization: true`, `"ด่าน 10: เรียงความแนะนำตัวและประยุกต์ใช้จริง"`), and `PRETEST_A`/`POSTTEST_A`/`POSTTEST_B` (`MULTI_WORD`, `isOrderedPassage: false`, `guideMode: 'NONE'`, strictly non-personalized).
+  - Standardized `line-height: 2.1 !important` with `Noto Sans Thai`, `letter-spacing: 0 !important`, `word-spacing: 0 !important`, and `"ccmp" 1, "mark" 1, "mkmk" 1` across both engines' flat `<span class="thai-cluster">` nodes.
+  - Added 3rd HUD engine badge state (`"โหมดพิมพ์เรียงความต่อเนื่อง"`) for ordered passage stages alongside `"โหมดฝึกทีละคำ"` and `"โหมดพิมพ์ต่อเนื่อง (กดลบคำผิด)"`.
+- **Upgrade 4 — Ordered Thai Essay Passages & Student Personalization (`js/words.js`, `js/game.js`):**
+  - Exported pure helpers `numberToThaiText(num)` (`1..99` formal Thai words), `formatStudentNameTokens(fullName)` (strips parentheticals/dots/non-Thai punctuation, expands `ด.ช.`/`ด.ญ.` -> `เด็กชาย`/`เด็กหญิง`, normalizes `เเ`/`ํา`, returns space-free Thai tokens with `["นักเรียน"]` fallback), and `buildOrderedPassageTokens(stageId, student)` (expands `{STUDENT_NAME}` and `{STUDENT_NO_THAI}` without spaces).
+  - Replaced `WORD_BANKS.STAGE_9` (69 sequential essay tokens) and `WORD_BANKS.STAGE_10` (60 sequential personalized essay tokens) with canonical Thai Unicode verified against `KEDMANEE_CHAR_MAP` (`0` unmapped chars, `0` internal spaces, `0` malformed sequences).
+  - Wired sequential non-shuffled queue refill (`<25` tokens for ordered passages, `<30` tokens for standard multi-word) in `js/game.js`, unconditionally disabling personalization & ordered passage mode during `PRETEST`/`POSTTEST`.
+- **Upgrade 5 — Academic Reference Modal & Skill Sync (`js/research-info.js`, `.agent/skills/thai-typing-dev/SKILL.md`):**
+  - Updated Tabs 1, 2, 4, Chapter 3 copyable summary, and `SKILL.md` Section 5 to document the **3-Phase Progressive Scaffolding** architecture, Stage 10 personalization, standardized non-personalized tests, and unified anti-inflation scoring formulas.
+
+---
+
+## 3. Previous Updates (Revision 10 — Dual-Engine Thai Typing Architecture)
 
 - **Stage Typing Style Config (`js/config.js`):**
   - Added `typingStyle` to all 13 `STAGES`: `STAGE_1`–`STAGE_4` (`'SINGLE_WORD'`), `STAGE_5`–`STAGE_10` (`'MULTI_WORD'`), and `PRETEST_A`/`POSTTEST_A`/`POSTTEST_B` (`'MULTI_WORD'`, `guideMode: 'NONE'`).

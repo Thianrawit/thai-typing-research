@@ -33,6 +33,7 @@ body {
 .thai-cluster,
 .mt-words-track,
 .mt-word,
+.mt-subword,
 .mt-cluster,
 .mt-extra {
   font-family: 'Noto Sans Thai', 'Sarabun', sans-serif;
@@ -49,14 +50,14 @@ body {
 
 .thai-word-display {
   font-weight: 600;
-  line-height: 2 !important;
+  line-height: 2.1 !important;
 }
 
 .thai-word-display .thai-cluster {
   display: inline-block;
   vertical-align: baseline;
   font-weight: 600;
-  line-height: 2 !important;
+  line-height: 2.1 !important;
   padding: 0 0.04em;
   border-radius: 10px;
   transition: color 75ms ease-out, background-color 75ms ease-out, box-shadow 75ms ease-out;
@@ -84,9 +85,12 @@ body {
 
 /* ==========================================================================
    Engine B: Monkeytype-Style Inline Multi-Word Canvas (STAGE_5-10 & Tests)
+   Deterministic 3-Line Geometry + Real Thai Word-Boundary Wrapping
    ========================================================================== */
 
 .mt-canvas {
+  --mt-font-size: clamp(1.65rem, 2.2vw, 2.1rem);
+  --mt-line-h: clamp(3.65rem, 4.7vw, 4.45rem);
   background: #1e293b;
   border: 1.5px solid #334155;
   border-radius: 24px;
@@ -99,48 +103,58 @@ body {
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 0 0 3px rgba(248, 113, 113, 0.16);
 }
 
+/* Exact 3-line clipping viewport with ZERO internal vertical padding */
+.mt-viewport,
 .mt-words-viewport {
   position: relative;
   overflow: hidden;
   width: 100%;
-  font-family: 'Noto Sans Thai', 'Sarabun', sans-serif;
-  font-weight: 500;
-  font-size: clamp(1.75rem, 2.6vw, 2.25rem);
-  letter-spacing: 0 !important;
-  word-spacing: 0 !important;
-  line-height: 2.15 !important;
-  height: calc(6.45em + 1rem);
+  padding: 0;
+  font-size: var(--mt-font-size);
+  line-height: var(--mt-line-h);
+  height: calc(var(--mt-line-h) * 3);
   user-select: none;
   -webkit-user-select: none;
 }
 
+/* Flowing inline text container — wraps strictly at Thai word boundaries (.mt-subword) */
 .mt-words-track {
   position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
-  column-gap: 1.25rem;
-  row-gap: 0.5rem;
-  transform: translate3d(0, 0, 0);
-  transition: transform 190ms cubic-bezier(0.22, 1, 0.36, 1);
+  display: block;
+  text-align: left;
+  font-size: var(--mt-font-size);
+  line-height: var(--mt-line-h);
+  transform: translateY(0px);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
 
 .mt-words-track,
 .mt-word,
+.mt-subword,
 .mt-cluster,
 .mt-extra {
   font-weight: 500;
-  font-size: clamp(1.75rem, 2.6vw, 2.25rem);
-  line-height: 2.15 !important;
+  font-size: var(--mt-font-size);
+  line-height: var(--mt-line-h);
 }
 
+/* Inline phrase/token wrapper with crisp Spacebar boundary gap */
 .mt-word {
-  position: relative;
+  position: static;
+  display: inline;
+  white-space: normal;
+  color: #64748b;
+  margin-right: 0.95em;
+}
+
+/* Real Thai word segment (Intl.Segmenter granularity:'word') — NEVER breaks mid-word */
+.mt-subword {
   display: inline-block;
   white-space: nowrap;
-  color: #64748b;
-  border-radius: 6px;
+  vertical-align: baseline;
+  margin: 0;
+  padding: 0;
 }
 
 .mt-word-completed {
@@ -182,7 +196,7 @@ body {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 0.36em;
+  bottom: 0.34em;
   height: 2.5px;
   border-radius: 99px;
   background: rgba(248, 113, 113, 0.85);
@@ -191,6 +205,7 @@ body {
 .mt-extra {
   position: relative;
   display: inline-block;
+  white-space: nowrap;
   vertical-align: baseline;
   color: #ef4444;
   opacity: 0.95;
@@ -201,7 +216,7 @@ body {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 0.36em;
+  bottom: 0.34em;
   height: 2.5px;
   border-radius: 99px;
   background: rgba(239, 68, 68, 0.9);
@@ -213,7 +228,7 @@ body {
   top: 0;
   left: 0;
   width: 2.5px;
-  height: 1.28em;
+  height: 1.2em;
   border-radius: 99px;
   background: #facc15;
   box-shadow: 0 0 10px rgba(250, 204, 21, 0.55);

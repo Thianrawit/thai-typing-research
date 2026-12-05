@@ -158,7 +158,7 @@
   <section id="screen-game" class="hidden h-screen overflow-hidden flex flex-col bg-slate-50">
     <!-- Top HUD -->
     <header class="shrink-0 bg-white border-b border-slate-200 px-4 py-2.5 shadow-sm">
-      <div class="max-w-6xl mx-auto flex items-center justify-between gap-3">
+      <div class="max-w-[1360px] mx-auto flex items-center justify-between gap-3">
         <div class="flex items-center gap-2.5 min-w-0">
           <div class="w-9 h-9 rounded-xl bg-blue-600 text-white font-extrabold flex items-center justify-center text-sm shrink-0" id="hud-student-no">1</div>
           <div class="min-w-0">
@@ -212,9 +212,9 @@
     </header>
 
     <!-- Main Gameplay Workspace -->
-    <main class="flex-1 min-h-0 flex flex-col justify-between max-w-6xl w-full mx-auto px-3 md:px-5 py-2 gap-2">
+    <main class="flex-1 min-h-0 flex flex-col justify-between max-w-[1360px] w-full mx-auto px-3 md:px-6 py-2 gap-1.5">
       <!-- Warning Banner Slot (Language / CapsLock / Guide Mode — Fixed Height -> Zero Layout Shift) -->
-      <div class="shrink-0 h-9 flex items-center justify-center">
+      <div class="shrink-0 h-8 flex items-center justify-center">
         <div id="lang-warning-banner" class="hidden w-full max-w-2xl inline-flex items-center justify-center gap-2 text-center px-4 py-1.5 rounded-xl bg-amber-300 border-2 border-amber-500 text-slate-950 font-extrabold text-sm md:text-base shadow-md">
           <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
           <span id="lang-warning-text">ลืมเปลี่ยนภาษา! กดปุ่มตัวหนอน (~) มุมซ้ายบน</span>
@@ -249,9 +249,9 @@
         </div>
 
         <!-- Engine B: Monkeytype-Style Inline Multi-Word Canvas (STAGE_5 - STAGE_10 & PRETEST / POSTTEST) -->
-        <div id="multi-word-zone" class="hidden w-full flex flex-col items-center justify-center">
-          <div id="typing-canvas" class="mt-canvas w-full max-w-5xl px-5 md:px-8 py-4 md:py-5">
-            <div id="mt-words-viewport" class="mt-words-viewport">
+        <div id="multi-word-zone" class="hidden w-full max-w-[1320px] mx-auto flex flex-col items-center justify-center">
+          <div id="typing-canvas" class="mt-canvas w-full max-w-[1320px] mx-auto px-8 md:px-10 py-5 md:py-6">
+            <div id="mt-words-viewport" class="mt-viewport mt-words-viewport">
               <div id="mt-words-track" class="mt-words-track">
                 <div id="mt-caret" class="mt-caret mt-caret-blink" aria-hidden="true"></div>
               </div>
@@ -259,7 +259,7 @@
           </div>
 
           <!-- Fixed-Height Helper Strip (Combining-Mark Sequence Pills / Error Hint / Start Prompt — Zero Layout Shift) -->
-          <div id="typing-helper-strip" class="w-full max-w-5xl h-9 mt-2 flex items-center justify-center">
+          <div id="typing-helper-strip" class="w-full max-w-[1320px] mx-auto h-9 mt-2 flex items-center justify-center">
             <div id="helper-content" class="hidden flex items-center justify-center gap-1.5 flex-wrap"></div>
             <p id="start-prompt-hint" class="inline-flex items-center gap-1.5 text-xs md:text-sm font-semibold text-blue-600 animate-pulse">
               <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.001M10 8h.001M14 8h.001M18 8h.001M8 12h.001M12 12h.001M16 12h.001M7 16h10"/></svg>

@@ -12,7 +12,7 @@ import {
   getShiftGroupMeta,
 } from './config.js';
 import { soundEngine } from './sound.js';
-import { getWordsForSession } from './words.js';
+import { getWordsForSession, buildOrderedPassageTokens } from './words.js';
 import {
   KedmaneeKeyboard,
   KEDMANEE_CHAR_MAP,
@@ -33,17 +33,48 @@ const IGNORED_KEYS = new Set([
   'ScrollLock', 'Pause', 'PrintScreen', 'Dead',
 ]);
 const MAX_OVERFLOW_CHARS = 3;
-const MIN_UPCOMING_WORDS = 35;
+const MIN_UPCOMING_WORDS = 30;
+const MIN_UPCOMING_ORDERED_TOKENS = 25;
 
 // ============================================================================
-// Thai Grapheme Cluster Segmentation (Native OpenType Shaping Safe)
+// Thai Word-Boundary & Grapheme Cluster Segmentation (Native OpenType Safe)
 // ============================================================================
 const thaiSegmenter =
   typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
     ? new Intl.Segmenter('th', { granularity: 'grapheme' })
     : null;
 
-function segmentThaiClusters(word) {
+const thaiWordSegmenter =
+  typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+    ? new Intl.Segmenter('th', { granularity: 'word' })
+    : null;
+
+function segmentThaiWords(token) {
+  if (!token) return [];
+  if (!thaiWordSegmenter) return [token];
+
+  const raw = [];
+  for (const seg of thaiWordSegmenter.segment(token)) {
+    if (seg.segment) raw.push(seg.segment);
+  }
+  if (raw.length <= 1) return raw.length ? raw : [token];
+
+  // Keep mai yamok (ๆ), SARA AM (ำ), and any leading combining mark attached to preceding Thai word
+  const merged = [];
+  for (const seg of raw) {
+    if (
+      merged.length > 0 &&
+      (seg === '\u0E46' || /^[\u0E31\u0E33\u0E34-\u0E3A\u0E47-\u0E4E]/.test(seg))
+    ) {
+      merged[merged.length - 1] += seg;
+    } else {
+      merged.push(seg);
+    }
+  }
+  return merged;
+}
+
+function segmentThaiClusters(word, baseOffset = 0) {
   let rawSegments = [];
   if (thaiSegmenter) {
     for (const seg of thaiSegmenter.segment(word)) {
@@ -66,7 +97,7 @@ function segmentThaiClusters(word) {
   }
 
   const clusters = [];
-  let cursor = 0;
+  let cursor = baseOffset;
   for (const text of merged) {
     const chars = Array.from(text);
     const startIdx = cursor;
@@ -188,9 +219,11 @@ const state = {
   selectedStudent: null,
   keyboard: null,
 
-  // Gameplay state (Dual-Engine: SINGLE_WORD Strict-Stop | MULTI_WORD Must-Fix Backspace)
+  // Gameplay state (3-Phase Dual-Engine: SINGLE_WORD Strict-Stop | MULTI_WORD Shuffled / Ordered Passage)
   isPlaying: false,
   typingStyle: 'MULTI_WORD',
+  isOrderedPassage: false,
+  orderedTokens: [],
   guideMode: 'FULL',
   timerStarted: false,
   timerIntervalId: null,
@@ -208,7 +241,8 @@ const state = {
   // Engine B (MULTI_WORD) state
   wordEntries: [],
   typedChars: [],
-  scrollOffsetPx: 0,
+  currentScrollLines: 0,
+  resizeTimer: null,
   completedCorrectChars: 0,
   backspaceCount: 0,
 
@@ -223,6 +257,7 @@ const state = {
   langBannerTimer: null,
   capsBannerTimer: null,
   shakeTimer: null,
+  shakingEl: null,
   spaceBlockedReason: null,
   spaceBlockedTimer: null,
   debugBarVisible: false,
@@ -513,6 +548,14 @@ function getEffectiveTypingStyle(session) {
   return meta.typingStyle === 'SINGLE_WORD' ? 'SINGLE_WORD' : 'MULTI_WORD';
 }
 
+function getEffectiveIsOrderedPassage(session) {
+  if (session.mode === 'PRETEST' || session.mode === 'POSTTEST') {
+    return false;
+  }
+  const meta = getStageMeta(session.stage_id);
+  return Boolean(meta.isOrderedPassage);
+}
+
 function getEffectiveGuideMode(session) {
   if (session.mode === 'PRETEST' || session.mode === 'POSTTEST') {
     return 'NONE';
@@ -618,20 +661,34 @@ function getActiveWordEntry() {
 function createWordEntry(word) {
   const text = word || 'ก';
   const chars = Array.from(text);
-  const clusters = segmentThaiClusters(text);
+  const subwords = segmentThaiWords(text);
 
-  const el = document.createElement('div');
+  const el = document.createElement('span');
   el.className = 'mt-word';
 
+  const clusters = [];
   const clusterEls = [];
-  // Strictly ONE flat <span class="thai-cluster mt-cluster"> text node per Thai grapheme cluster
-  // NEVER nest inner spans inside a cluster (preserves native OpenType ccmp/mark/mkmk)
-  for (const cluster of clusters) {
-    const span = document.createElement('span');
-    span.className = 'thai-cluster mt-cluster mt-cluster-untyped';
-    span.textContent = cluster.text;
-    el.appendChild(span);
-    clusterEls.push(span);
+  let offset = 0;
+
+  // Wrap each real Thai word segment in <span class="mt-subword"> (inline-block, nowrap)
+  // so wrapping occurs ONLY at real Thai word boundaries (never mid-word like "โรงเรี|ยน").
+  // Inside each subword, each Thai grapheme cluster stays ONE flat <span class="thai-cluster"> text node.
+  for (const subwordText of subwords) {
+    const subwordEl = document.createElement('span');
+    subwordEl.className = 'mt-subword';
+
+    const subClusters = segmentThaiClusters(subwordText, offset);
+    for (const cluster of subClusters) {
+      const span = document.createElement('span');
+      span.className = 'thai-cluster mt-cluster mt-cluster-untyped';
+      span.textContent = cluster.text;
+      subwordEl.appendChild(span);
+      clusters.push(cluster);
+      clusterEls.push(span);
+      offset += cluster.chars.length;
+    }
+
+    el.appendChild(subwordEl);
   }
 
   const extraEl = document.createElement('span');
@@ -646,15 +703,30 @@ function ensureUpcomingWords() {
   const frag = document.createDocumentFragment();
   let appended = 0;
 
-  while (state.words.length - state.wordIndex < MIN_UPCOMING_WORDS) {
-    const batch = getWordsForSession(state.session.stage_id, state.session.mode);
-    if (!batch || batch.length === 0) break;
-    for (const word of batch) {
-      const entry = createWordEntry(word);
-      state.words.push(word);
-      state.wordEntries.push(entry);
-      frag.appendChild(entry.el);
-      appended += 1;
+  if (state.isOrderedPassage) {
+    // Strictly sequential ordered passage (NEVER shuffle); append another pass when <25 tokens remain
+    const source = state.orderedTokens;
+    if (!source || source.length === 0) return;
+    while (state.words.length - state.wordIndex < MIN_UPCOMING_ORDERED_TOKENS) {
+      for (const token of source) {
+        const entry = createWordEntry(token);
+        state.words.push(token);
+        state.wordEntries.push(entry);
+        frag.appendChild(entry.el);
+        appended += 1;
+      }
+    }
+  } else {
+    while (state.words.length - state.wordIndex < MIN_UPCOMING_WORDS) {
+      const batch = getWordsForSession(state.session.stage_id, state.session.mode);
+      if (!batch || batch.length === 0) break;
+      for (const word of batch) {
+        const entry = createWordEntry(word);
+        state.words.push(word);
+        state.wordEntries.push(entry);
+        frag.appendChild(entry.el);
+        appended += 1;
+      }
     }
   }
 
@@ -749,77 +821,81 @@ function renderActiveWord() {
   els.typingCanvas.classList.toggle('mt-canvas-error', wordHasError);
 }
 
-function updateViewportAndScroll(animate = true) {
-  const activeEntry = getActiveWordEntry();
-  if (!activeEntry) return;
-
-  const rowTops = [];
-  let activeRowIdx = 0;
-  const scanLimit = Math.min(state.wordEntries.length, state.wordIndex + 25);
-
-  for (let i = 0; i < scanLimit; i += 1) {
-    const top = state.wordEntries[i].el.offsetTop;
-    if (rowTops.length === 0 || Math.abs(top - rowTops[rowTops.length - 1]) > 4) {
-      rowTops.push(top);
-    }
-    if (i === state.wordIndex) {
-      activeRowIdx = rowTops.length - 1;
-    }
+function clearActiveShake() {
+  if (state.shakingEl) {
+    state.shakingEl.classList.remove('animate-word-shake');
+    state.shakingEl = null;
   }
-
-  const wordH = activeEntry.el.offsetHeight;
-  if (wordH > 0) {
-    if (rowTops.length >= 2) {
-      const stride = rowTops[1] - rowTops[0];
-      if (stride > wordH * 0.8) {
-        els.mtWordsViewport.style.height = `${Math.round(stride * 2 + wordH + 2)}px`;
-      }
-    } else {
-      els.mtWordsViewport.style.height = `${Math.round(wordH * 3 + 18)}px`;
-    }
-  }
-
-  const targetOffset = activeRowIdx >= 2 ? rowTops[activeRowIdx - 1] : 0;
-  state.scrollOffsetPx = targetOffset;
-
-  if (!animate) {
-    els.mtWordsTrack.style.transition = 'none';
-    els.mtWordsTrack.style.transform = `translate3d(0, -${targetOffset}px, 0)`;
-    void els.mtWordsTrack.offsetWidth;
-    els.mtWordsTrack.style.transition = '';
-  } else {
-    els.mtWordsTrack.style.transform = `translate3d(0, -${targetOffset}px, 0)`;
-  }
+  clearTimeout(state.shakeTimer);
+  state.shakeTimer = null;
 }
 
-function positionCaret() {
+function getActiveCaretTarget() {
   const entry = getActiveWordEntry();
-  if (!entry || !els.mtCaret) return;
+  if (!entry || entry.clusterEls.length === 0) return null;
 
   const typedLen = state.typedChars.length;
   const expLen = entry.chars.length;
 
-  let x = entry.el.offsetLeft;
   if (typedLen === 0) {
-    x = entry.el.offsetLeft;
-  } else if (typedLen < expLen) {
+    return { el: entry.clusterEls[0], align: 'left' };
+  }
+
+  if (typedLen < expLen) {
     const activeClusterIdx = entry.clusters.findIndex(
       (c) => typedLen >= c.startIdx && typedLen <= c.endIdx
     );
-    if (activeClusterIdx >= 0 && entry.clusterEls[activeClusterIdx]) {
-      x = entry.el.offsetLeft + entry.clusterEls[activeClusterIdx].offsetLeft;
-    } else {
-      x = entry.el.offsetLeft + entry.el.offsetWidth + 2;
-    }
-  } else {
-    x = entry.el.offsetLeft + entry.el.offsetWidth + 2;
+    const targetIdx = activeClusterIdx >= 0 ? activeClusterIdx : entry.clusterEls.length - 1;
+    return { el: entry.clusterEls[targetIdx], align: 'left' };
   }
 
-  const wordHeight = entry.el.offsetHeight || 64;
-  const caretHeight = els.mtCaret.offsetHeight || Math.round(wordHeight * 0.58);
-  const y = Math.round(entry.el.offsetTop + (wordHeight - caretHeight) / 2);
+  if (entry.extraEl && !entry.extraEl.classList.contains('hidden')) {
+    return { el: entry.extraEl, align: 'right' };
+  }
 
-  els.mtCaret.style.transform = `translate3d(${Math.round(x)}px, ${y}px, 0)`;
+  return { el: entry.clusterEls[entry.clusterEls.length - 1], align: 'right' };
+}
+
+function updateScrollAndCaret(animate = true) {
+  const target = getActiveCaretTarget();
+  if (!target || !target.el || !els.mtWordsTrack || !els.mtCaret) return;
+
+  const trackEl = els.mtWordsTrack;
+  const activeEl = target.el;
+  const lineStep = parseFloat(getComputedStyle(trackEl).lineHeight) || 60;
+
+  const trackRect = trackEl.getBoundingClientRect();
+  const elRect = activeEl.getBoundingClientRect();
+  if (trackRect.width === 0 && elRect.width === 0) return;
+
+  // Un-scrolled vertical midpoint relative to trackEl (immune to tall Thai tone marks & mid-transition shift)
+  const relCenterY = ((elRect.top + elRect.bottom) / 2) - trackRect.top;
+  const visualLineIndex = Math.max(0, Math.floor(relCenterY / lineStep));
+
+  // Authentic 3-line Monkeytype scrolling: keep active line on visible row 1–2
+  const targetScrollLines = visualLineIndex <= 1 ? 0 : (visualLineIndex - 1);
+  if (!animate || targetScrollLines !== state.currentScrollLines) {
+    state.currentScrollLines = targetScrollLines;
+    const targetScrollPx = targetScrollLines * lineStep;
+    if (!animate) {
+      trackEl.style.transition = 'none';
+      trackEl.style.transform = `translateY(-${targetScrollPx}px)`;
+      void trackEl.offsetWidth;
+      trackEl.style.transition = '';
+    } else {
+      trackEl.style.transform = `translateY(-${targetScrollPx}px)`;
+    }
+  }
+
+  // Deterministic caret vertical alignment on visualLineIndex * lineStep grid (zero height jump on tone marks)
+  const caretX =
+    target.align === 'right'
+      ? (elRect.right - trackRect.left) + 2
+      : (elRect.left - trackRect.left);
+  const caretHeight = els.mtCaret.offsetHeight || Math.round(lineStep * 0.56);
+  const caretY = Math.round(visualLineIndex * lineStep + (lineStep - caretHeight) / 2);
+
+  els.mtCaret.style.transform = `translate3d(${Math.round(caretX)}px, ${caretY}px, 0)`;
   els.mtCaret.classList.toggle('mt-caret-blink', !state.timerStarted);
 }
 
@@ -981,9 +1057,14 @@ function startGameplay(student) {
   const session = state.session;
   const stageMeta = getStageMeta(session.stage_id);
   const typingStyle = getEffectiveTypingStyle(session);
+  const isOrderedPassage = getEffectiveIsOrderedPassage(session);
   const guideMode = getEffectiveGuideMode(session);
 
   state.typingStyle = typingStyle;
+  state.isOrderedPassage = isOrderedPassage;
+  state.orderedTokens = isOrderedPassage
+    ? buildOrderedPassageTokens(session.stage_id, student)
+    : [];
   state.guideMode = guideMode;
   state.keyboard.setGuideMode(guideMode);
 
@@ -1005,7 +1086,8 @@ function startGameplay(student) {
 
   state.wordEntries = [];
   state.typedChars = [];
-  state.scrollOffsetPx = 0;
+  state.currentScrollLines = 0;
+  clearActiveShake();
   state.completedCorrectChars = 0;
   state.backspaceCount = 0;
 
@@ -1023,12 +1105,16 @@ function startGameplay(student) {
   els.hudStudentName.textContent = student.full_name;
   els.hudModeBadge.textContent = MODE_LABELS[session.mode] || session.mode;
   els.hudStageBadge.textContent = stageMeta.shortTitle;
-  els.hudEngineBadge.textContent =
-    typingStyle === 'SINGLE_WORD' ? 'โหมดฝึกทีละคำ' : 'โหมดพิมพ์ต่อเนื่อง (กดลบคำผิด)';
-  els.hudEngineBadge.className =
-    typingStyle === 'SINGLE_WORD'
-      ? 'hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800 whitespace-nowrap'
-      : 'hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-800 text-amber-300 whitespace-nowrap';
+  if (typingStyle === 'SINGLE_WORD') {
+    els.hudEngineBadge.textContent = 'โหมดฝึกทีละคำ';
+    els.hudEngineBadge.className = 'hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800 whitespace-nowrap';
+  } else if (isOrderedPassage) {
+    els.hudEngineBadge.textContent = 'โหมดพิมพ์เรียงความต่อเนื่อง';
+    els.hudEngineBadge.className = 'hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-900 text-emerald-300 whitespace-nowrap';
+  } else {
+    els.hudEngineBadge.textContent = 'โหมดพิมพ์ต่อเนื่อง (กดลบคำผิด)';
+    els.hudEngineBadge.className = 'hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-800 text-amber-300 whitespace-nowrap';
+  }
 
   els.hudTimer.textContent = formatTimer(session.duration_sec);
   els.hudTimer.parentElement.classList.remove('bg-rose-600');
@@ -1066,6 +1152,8 @@ function startGameplay(student) {
     updateKeyboardGuide();
   } else {
     els.typingCanvas.classList.remove('mt-canvas-error');
+    els.mtWordsTrack.style.transition = 'none';
+    els.mtWordsTrack.style.transform = 'translateY(0px)';
     els.mtWordsTrack.replaceChildren(els.mtCaret);
     els.mtCaret.classList.add('mt-caret-blink');
     ensureUpcomingWords();
@@ -1074,20 +1162,17 @@ function startGameplay(student) {
     renderActiveWord();
     renderHelperStrip();
     updateKeyboardGuide();
-    updateViewportAndScroll(false);
-    positionCaret();
+    updateScrollAndCaret(false);
 
     requestAnimationFrame(() => {
       if (!state.isPlaying || state.typingStyle !== 'MULTI_WORD') return;
-      updateViewportAndScroll(false);
-      positionCaret();
+      updateScrollAndCaret(false);
     });
 
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(() => {
         if (!state.isPlaying || state.currentScreen !== 'game' || state.typingStyle !== 'MULTI_WORD') return;
-        updateViewportAndScroll(false);
-        positionCaret();
+        updateScrollAndCaret(false);
       });
     }
   }
@@ -1250,13 +1335,18 @@ function updateKeyDebugger(event, expectedChar, resolvedChar, capsLockOn) {
 function triggerActiveWordShake() {
   const entry = getActiveWordEntry();
   if (!entry) return;
-  entry.el.classList.remove('animate-word-shake');
-  void entry.el.offsetWidth;
-  entry.el.classList.add('animate-word-shake');
+  clearActiveShake();
+  // .mt-word is display:inline, so shake the inline-block subword/extra holding the active cluster
+  const targetEl = getActiveCaretTarget()?.el;
+  const shakeEl =
+    (targetEl && targetEl.closest('.mt-subword')) || targetEl || els.typingCanvas;
+  state.shakingEl = shakeEl;
+  void shakeEl.offsetWidth;
+  shakeEl.classList.add('animate-word-shake');
 
-  clearTimeout(state.shakeTimer);
   state.shakeTimer = setTimeout(() => {
-    entry.el.classList.remove('animate-word-shake');
+    shakeEl.classList.remove('animate-word-shake');
+    if (state.shakingEl === shakeEl) state.shakingEl = null;
   }, 260);
 }
 
@@ -1408,12 +1498,12 @@ function handleMultiWordKeydown(event, capsLockOn) {
     }
 
     clearSpaceBlockedHint();
+    clearActiveShake();
     soundEngine.playBackspace();
     state.keyboard.flashKeyPress('Backspace', 'neutral');
 
     renderActiveWord();
-    updateViewportAndScroll(true);
-    positionCaret();
+    updateScrollAndCaret(true);
     renderHelperStrip();
     updateKeyboardGuide();
     updateLiveMetricsUI();
@@ -1428,6 +1518,7 @@ function handleMultiWordKeydown(event, capsLockOn) {
     updateKeyDebugger(event, expectedChar, ' ', capsLockOn);
 
     if (state.typedChars.join('') === entry.word) {
+      clearActiveShake();
       entry.el.classList.add('mt-word-completed');
       for (const span of entry.clusterEls) {
         span.className = 'thai-cluster mt-cluster';
@@ -1447,8 +1538,7 @@ function handleMultiWordKeydown(event, capsLockOn) {
       state.keyboard.flashKeyPress('Space', true);
 
       renderActiveWord();
-      updateViewportAndScroll(true);
-      positionCaret();
+      updateScrollAndCaret(true);
       renderHelperStrip();
       updateKeyboardGuide();
       updateLiveMetricsUI();
@@ -1565,6 +1655,7 @@ function handleMultiWordKeydown(event, capsLockOn) {
   }
 
   // Push typed char & evaluate strictly against canonical Thai char order
+  clearActiveShake();
   const allPrecedingCorrect = !hasActiveWordError();
   state.typedChars.push(typedChar);
   const idx = state.typedChars.length - 1;
@@ -1589,15 +1680,17 @@ function handleMultiWordKeydown(event, capsLockOn) {
     }
     soundEngine.playError();
     state.keyboard.flashKeyPress(event.code, false);
-    triggerActiveWordShake();
   }
 
   renderActiveWord();
-  updateViewportAndScroll(true);
-  positionCaret();
+  updateScrollAndCaret(true);
   renderHelperStrip();
   updateKeyboardGuide();
   updateLiveMetricsUI();
+
+  if (!isCorrect) {
+    triggerActiveWordShake();
+  }
 }
 
 function handleGameKeydown(event) {
@@ -1952,8 +2045,13 @@ function bindEvents() {
   window.addEventListener('keydown', handleGameKeydown);
   window.addEventListener('resize', () => {
     if (state.isPlaying && state.currentScreen === 'game' && state.typingStyle === 'MULTI_WORD') {
-      updateViewportAndScroll(false);
-      positionCaret();
+      clearTimeout(state.resizeTimer);
+      state.resizeTimer = setTimeout(() => {
+        if (state.isPlaying && state.currentScreen === 'game' && state.typingStyle === 'MULTI_WORD') {
+          clearActiveShake();
+          updateScrollAndCaret(false);
+        }
+      }, 90);
     }
   });
 

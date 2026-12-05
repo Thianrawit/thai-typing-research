@@ -19,6 +19,7 @@ export const STAGES = [
     description: 'คำศัพท์มาตรฐาน ป.6 จำนวน 50 คำ ครอบคลุมทุกแถวแป้นพิมพ์และปุ่ม Shift (ปิดไฟนำทาง)',
     guideMode: 'NONE',
     typingStyle: 'MULTI_WORD',
+    isOrderedPassage: false,
     defaultMode: 'PRETEST',
   },
   {
@@ -28,6 +29,7 @@ export const STAGES = [
     description: 'คำศัพท์มาตรฐานชุดเดียวกับก่อนเรียน เพื่อวัดพัฒนาการเปรียบเทียบ (ปิดไฟนำทาง)',
     guideMode: 'NONE',
     typingStyle: 'MULTI_WORD',
+    isOrderedPassage: false,
     defaultMode: 'POSTTEST',
   },
   {
@@ -37,6 +39,7 @@ export const STAGES = [
     description: 'คำศัพท์คู่ขนาน ป.6 จำนวน 50 คำ ระดับความยากและสัดส่วน Shift เทียบเท่าชุด A (ปิดไฟนำทาง)',
     guideMode: 'NONE',
     typingStyle: 'MULTI_WORD',
+    isOrderedPassage: false,
     defaultMode: 'POSTTEST',
   },
   {
@@ -46,6 +49,7 @@ export const STAGES = [
     description: 'ฝึกวางนิ้วหลักบนแป้นเหย้าและปุ่มข้างเคียง โดยไม่ใช้ปุ่ม Shift',
     guideMode: 'FULL',
     typingStyle: 'SINGLE_WORD',
+    isOrderedPassage: false,
     defaultMode: 'PRACTICE',
   },
   {
@@ -55,6 +59,7 @@ export const STAGES = [
     description: 'ฝึกลำดับการพิมพ์พยัญชนะ สระบน-ล่าง (ิ ี ึ ื ุ ู ั) และวรรณยุกต์ (่ ้)',
     guideMode: 'FULL',
     typingStyle: 'SINGLE_WORD',
+    isOrderedPassage: false,
     defaultMode: 'PRACTICE',
   },
   {
@@ -64,6 +69,7 @@ export const STAGES = [
     description: 'ฝึกก้าวนิ้วขึ้นแถวบนร่วมกับแป้นเหย้า โดยไม่ใช้ปุ่ม Shift',
     guideMode: 'FULL',
     typingStyle: 'SINGLE_WORD',
+    isOrderedPassage: false,
     defaultMode: 'PRACTICE',
   },
   {
@@ -73,6 +79,7 @@ export const STAGES = [
     description: 'ฝึกก้าวนิ้วลงแถวล่างร่วมกับแป้นเหย้า โดยไม่ใช้ปุ่ม Shift',
     guideMode: 'FULL',
     typingStyle: 'SINGLE_WORD',
+    isOrderedPassage: false,
     defaultMode: 'PRACTICE',
   },
   {
@@ -82,6 +89,7 @@ export const STAGES = [
     description: 'ฝึกความเร็วคำศัพท์พื้นฐาน ป.6 ทุกแถวแป้นพิมพ์แบบไม่ใช้ปุ่ม Shift',
     guideMode: 'FULL',
     typingStyle: 'MULTI_WORD',
+    isOrderedPassage: false,
     defaultMode: 'PRACTICE',
   },
   {
@@ -91,6 +99,7 @@ export const STAGES = [
     description: 'ฝึกกดปุ่ม Shift ค้างไว้สำหรับอักษรยกแคร่ (ฆ ฉ ธ ณ ญ ฐ ษ ศ ซ ฮ โ ฤ ฒ ฬ ็ ๋ ๊ ์)',
     guideMode: 'FULL',
     typingStyle: 'MULTI_WORD',
+    isOrderedPassage: false,
     defaultMode: 'PRACTICE',
   },
   {
@@ -100,6 +109,7 @@ export const STAGES = [
     description: 'ฝึกคำศัพท์ผสมทุกแถว สระ วรรณยุกต์ และยกแคร่ พร้อมไฟนำทาง',
     guideMode: 'FULL',
     typingStyle: 'MULTI_WORD',
+    isOrderedPassage: false,
     defaultMode: 'PRACTICE',
   },
   {
@@ -109,24 +119,28 @@ export const STAGES = [
     description: 'ฝึกพิมพ์คำประสม ป.6 โดยซ่อนไฟนำทางปกติและแสดงช่วยเฉพาะตอนพิมพ์ผิด',
     guideMode: 'ON_ERROR',
     typingStyle: 'MULTI_WORD',
+    isOrderedPassage: false,
     defaultMode: 'PRACTICE',
   },
   {
     id: 'STAGE_9',
-    title: 'ด่านที่ 9: คำศัพท์ก้าวหน้า ป.6 (ไฟนำทางเมื่อผิด)',
-    shortTitle: 'ด่าน 9 ก้าวหน้า',
-    description: 'ชุดคำศัพท์ ป.6 ระดับสูง เพิ่มความแม่นยำโดยไม่พึ่งพาไฟนำทาง',
+    title: 'ด่าน 9: เรียงความชีวิตประจำวัน (พิมพ์ต่อเนื่องตามวรรคตอน)',
+    shortTitle: 'ด่าน 9 เรียงความชีวิตประจำวัน',
+    description: 'ด่าน 9: เรียงความชีวิตประจำวัน (พิมพ์ต่อเนื่องตามวรรคตอน)',
     guideMode: 'ON_ERROR',
     typingStyle: 'MULTI_WORD',
+    isOrderedPassage: true,
     defaultMode: 'PRACTICE',
   },
   {
     id: 'STAGE_10',
-    title: 'ด่านที่ 10: ท้าทายเต็มรูปแบบ ป.6 (ไฟนำทางเมื่อผิด)',
-    shortTitle: 'ด่าน 10 ท้าทายเต็มรูปแบบ',
-    description: 'ด่านท้าทายสูงสุดก่อนสอบหลังเรียน รวมคำศัพท์สำคัญ ป.6 ครบชุด',
+    title: 'ด่าน 10: เรียงความแนะนำตัวและประยุกต์ใช้จริง',
+    shortTitle: 'ด่าน 10 เรียงความแนะนำตัว',
+    description: 'ด่าน 10: เรียงความแนะนำตัวและประยุกต์ใช้จริง',
     guideMode: 'ON_ERROR',
     typingStyle: 'MULTI_WORD',
+    isOrderedPassage: true,
+    hasPersonalization: true,
     defaultMode: 'PRACTICE',
   },
 ];
@@ -142,6 +156,8 @@ export function getStageMeta(stageId) {
       description: '',
       guideMode: 'FULL',
       typingStyle: 'MULTI_WORD',
+      isOrderedPassage: false,
+      hasPersonalization: false,
       defaultMode: 'PRACTICE',
     }
   );
