@@ -20,7 +20,23 @@
 
 ---
 
-## 2. Full-Width Monkeytype Canvas, Thai Word-Boundary Wrapping & Midpoint Line-Scroll Engine (Revision 13)
+## 2. Isolated Teacher Touch Demo Mode (`?demo=1`) for Classroom Touchscreens (Revision 14)
+
+- **Strict Research Integrity Separation (`index.html`, `js/game.js`, `js/keyboard.js`, `css/style.css`):**
+  - Demo Mode activates strictly via `?demo=1` URL query parameter; zero Demo buttons exist on Screen 1 (PIN) or Screen 2 (Roster).
+  - Hard-guarded `fetchSessionAndRoster`, `submitSinglePayload`, `enqueuePendingLog`, `removePendingLog`, and `flushPendingLogsOnStartup` so `isDemoMode === true` executes zero Supabase RPCs and zero `localStorage` queue writes.
+  - Enforced non-interactive student keyboard via default `.kb-key { pointer-events: none; }` in CSS plus hard `if (!this.interactive) return;` guard in JS; interactivity unlocks solely under `.kb-demo-interactive` when `?demo=1`.
+- **Teacher Entry Point & Demo Control Bar (`js/icons.js`, `admin.html`, `index.html`, `js/game.js`):**
+  - Added Lucide-style `presentation` and `monitorPlay` inline SVGs to `js/icons.js`; added `"โหมดสาธิต"` link (`href="index.html?demo=1" target="_blank" rel="noopener"`) in the logged-in `admin.html` header bar (direct bookmark access without login also supported).
+  - Added compact high-contrast `#demo-control-bar` at the top of Screen 3 (`"โหมดสาธิตสำหรับครู (ไม่บันทึกคะแนน)"`, `<select>` switching `PRETEST_A`, `STAGE_1`–`STAGE_10`, `POSTTEST_A` with real `typingStyle`/`isOrderedPassage`/`guideMode`, `"เริ่มใหม่"`, `"ดูหน้าสรุปตัวอย่าง"`, `"ออกจากสาธิต"`).
+  - Initialized mock student `{ student_id: 'DEMO', student_no: 1, full_name: 'เด็กชายสมชาย ตัวอย่าง', default_shift: 1 }` on `STAGE_5` by default with count-up non-interrupting timer (`"โหมดสาธิต"` → `MM:SS`), live WPM/Accuracy/Combo, and Screen 4 Demo Summary preview (`"โหมดสาธิต — ไม่มีการบันทึกคะแนนลงฐานข้อมูล"`, auto-logout disabled, `"กลับไปสาธิตต่อ"` button).
+- **Touchscreen Kedmanee Keyboard & One-Shot Sticky Shift (`js/keyboard.js`, `js/game.js`, `css/style.css`):**
+  - Extracted shared `processTypingInput()` in `js/game.js` so physical `keydown` and virtual touchscreen taps run 100% identical Dual-Engine evaluation, sound, visual feedback, and live scoring.
+  - Exported `setKeyboardInteractive(keyboard, enabled, onVirtualKeyPress)` + `KedmaneeKeyboard.setInteractive()` binding `pointerdown` (`e.preventDefault()`) with `touch-action: manipulation`, one-shot Sticky Shift (`.kb-shift-latched` + `"ยกแคร่อยู่"` badge + prominent shifted layer that auto-resets after one character tap), `Backspace`, and `Space` support.
+
+---
+
+## 3. Previous Updates (Revision 13 — Full-Width Monkeytype Canvas, Thai Word-Boundary Wrapping & Midpoint Line-Scroll Engine)
 
 - **Full-Width 3-Line Monkeytype Geometry (`index.html`, `css/style.css`):**
   - Expanded Screen 3 `<header>`/`<main>` (`max-w-[1360px]`) and `#multi-word-zone` / `#typing-canvas` / `#typing-helper-strip` to `w-full max-w-[1320px] mx-auto` with `px-8 md:px-10 py-5 md:py-6`, fitting cleanly inside `100vh` on `1280x720`–`1920x1080` without vertical scroll.

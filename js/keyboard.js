@@ -127,6 +127,10 @@ export class KedmaneeKeyboard {
     this.flashTimers = new Map();
     this.hintTimers = new Map();
     this.shellEl = null;
+    this.interactive = false;
+    this.onVirtualKeyPress = null;
+    this.demoShiftActive = false;
+    this._guideShiftActive = false;
     this.render();
   }
 
@@ -164,7 +168,7 @@ export class KedmaneeKeyboard {
         if (def.isSpace) keyEl.classList.add('kb-key-space');
 
         if (def.isShift) {
-          keyEl.innerHTML = `${icon(def.iconName, 'w-3.5 h-3.5')}<span>${def.label}</span><span class="kb-shift-hold-badge">กดค้าง</span>`;
+          keyEl.innerHTML = `${icon(def.iconName, 'w-3.5 h-3.5')}<span>${def.label}</span><span class="kb-shift-hold-badge">กดค้าง</span><span class="kb-shift-latch-badge">ยกแคร่อยู่</span>`;
         } else if (def.isBackspace) {
           keyEl.innerHTML = `${icon(def.iconName, 'w-3.5 h-3.5')}<span>${def.label}</span><span class="kb-action-badge kb-bs-badge">กดลบ</span>`;
         } else if (def.isModifier) {
@@ -193,6 +197,8 @@ export class KedmaneeKeyboard {
           }
         }
 
+        keyEl.addEventListener('pointerdown', (e) => this._handleKeyPointerDown(e, def));
+
         this.keyElements.set(def.code, keyEl);
         rowEl.appendChild(keyEl);
       }
@@ -201,6 +207,95 @@ export class KedmaneeKeyboard {
     }
 
     this.container.appendChild(shell);
+    this._syncInteractiveClass();
+    this._syncShiftLayer();
+  }
+
+  _syncInteractiveClass() {
+    this.container?.classList.toggle('kb-demo-interactive', this.interactive);
+    this.shellEl?.classList.toggle('kb-demo-interactive', this.interactive);
+  }
+
+  _syncShiftLayer() {
+    const showShifted = this.demoShiftActive || this._guideShiftActive;
+    this.shellEl?.classList.toggle('shift-layer-active', showShifted);
+    this.keyElements.get('ShiftLeft')?.classList.toggle('kb-shift-latched', this.demoShiftActive);
+    this.keyElements.get('ShiftRight')?.classList.toggle('kb-shift-latched', this.demoShiftActive);
+  }
+
+  setDemoShift(active) {
+    if (!this.interactive) {
+      this.demoShiftActive = false;
+      this._syncShiftLayer();
+      return;
+    }
+    this.demoShiftActive = Boolean(active);
+    this._syncShiftLayer();
+  }
+
+  clearDemoShift() {
+    this.demoShiftActive = false;
+    this._syncShiftLayer();
+  }
+
+  setInteractive(enabled, onVirtualKeyPress = null) {
+    this.interactive = Boolean(enabled);
+    this.onVirtualKeyPress = this.interactive && typeof onVirtualKeyPress === 'function' ? onVirtualKeyPress : null;
+    if (!this.interactive) {
+      this.demoShiftActive = false;
+    }
+    this._syncInteractiveClass();
+    this._syncShiftLayer();
+  }
+
+  _handleKeyPointerDown(e, def) {
+    // Hard JS guard: virtual keyboard is strictly non-interactive outside Teacher Demo Mode
+    if (!this.interactive || typeof this.onVirtualKeyPress !== 'function') return;
+
+    // Prevent double-firing, accidental text selection, or HarmonyOS virtual keyboard popup
+    e.preventDefault();
+
+    if (def.isShift) {
+      this.setDemoShift(!this.demoShiftActive);
+      return;
+    }
+
+    if (def.code === 'Backspace') {
+      this.setDemoShift(false);
+      this.onVirtualKeyPress({
+        code: 'Backspace',
+        key: 'Backspace',
+        shiftKey: false,
+        isVirtual: true,
+      });
+      return;
+    }
+
+    if (def.code === 'Space') {
+      this.setDemoShift(false);
+      this.onVirtualKeyPress({
+        code: 'Space',
+        key: ' ',
+        shiftKey: false,
+        isVirtual: true,
+      });
+      return;
+    }
+
+    if (KEDMANEE_CODE_MAP.has(def.code)) {
+      const usedShift = this.demoShiftActive;
+      const resolvedThaiChar = resolveKedmaneeChar(def.code, usedShift);
+      // One-shot Sticky Shift: auto-reset immediately after character key tap
+      if (usedShift) {
+        this.setDemoShift(false);
+      }
+      this.onVirtualKeyPress({
+        code: def.code,
+        key: resolvedThaiChar,
+        shiftKey: usedShift,
+        isVirtual: true,
+      });
+    }
   }
 
   setGuideMode(mode) {
@@ -221,9 +316,7 @@ export class KedmaneeKeyboard {
     }
     this.hintTimers.clear();
 
-    if (this.shellEl) {
-      this.shellEl.classList.remove('shift-layer-active');
-    }
+    this._guideShiftActive = false;
 
     for (const el of this.keyElements.values()) {
       el.classList.remove(
@@ -234,6 +327,7 @@ export class KedmaneeKeyboard {
         'key-space-target'
       );
     }
+    this._syncShiftLayer();
   }
 
   highlightBackspace() {
@@ -267,9 +361,10 @@ export class KedmaneeKeyboard {
     }
 
     if (mapping.needsShift) {
-      this.shellEl?.classList.add('shift-layer-active');
+      this._guideShiftActive = true;
       this.keyElements.get('ShiftLeft')?.classList.add('key-shift-target');
       this.keyElements.get('ShiftRight')?.classList.add('key-shift-target');
+      this._syncShiftLayer();
     }
   }
 
@@ -286,7 +381,8 @@ export class KedmaneeKeyboard {
       el.classList.remove('key-hint-amber');
       this.hintTimers.delete(code);
       if (this.hintTimers.size === 0 && this.guideMode === 'ON_ERROR') {
-        this.shellEl?.classList.remove('shift-layer-active');
+        this._guideShiftActive = false;
+        this._syncShiftLayer();
       }
     }, durationMs);
     this.hintTimers.set(code, timer);
@@ -320,11 +416,18 @@ export class KedmaneeKeyboard {
       if (mapping) {
         this._flashAmberKey(mapping.code, 900);
         if (mapping.needsShift) {
-          this.shellEl?.classList.add('shift-layer-active');
+          this._guideShiftActive = true;
+          this._syncShiftLayer();
           this._flashAmberKey('ShiftLeft', 900);
           this._flashAmberKey('ShiftRight', 900);
         }
       }
     }
+  }
+}
+
+export function setKeyboardInteractive(keyboardInstance, enabled, onVirtualKeyPress = null) {
+  if (keyboardInstance && typeof keyboardInstance.setInteractive === 'function') {
+    keyboardInstance.setInteractive(enabled, onVirtualKeyPress);
   }
 }

@@ -156,6 +156,34 @@
        SCREEN 3: GAMEPLAY (FITS CLEANLY IN 100VH ON 1280x720 - 1920x1080)
        ====================================================================== -->
   <section id="screen-game" class="hidden h-screen overflow-hidden flex flex-col bg-slate-50">
+    <!-- Isolated Teacher Demo Control Bar (Strictly Hidden Unless ?demo=1) -->
+    <div id="demo-control-bar" class="hidden shrink-0 bg-amber-950 text-amber-50 border-b border-amber-700/70 px-3 md:px-4 py-1.5 shadow-sm">
+      <div class="max-w-[1360px] mx-auto flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2 min-w-0">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-extrabold text-xs shrink-0 shadow-xs">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="m10 7 5 3-5 3Z"/><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M12 17v4"/><path d="M8 21h8"/></svg>
+            <span>โหมดสาธิตสำหรับครู (ไม่บันทึกคะแนน)</span>
+          </span>
+          <label for="demo-stage-select" class="sr-only">เลือกด่านสำหรับสาธิต</label>
+          <select id="demo-stage-select" class="max-w-xs sm:max-w-sm md:max-w-md px-2.5 py-1 rounded-lg bg-slate-900 border border-amber-500/70 text-amber-50 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-amber-400 cursor-pointer"></select>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="demo-restart-btn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-xs font-bold transition">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+            <span>เริ่มใหม่</span>
+          </button>
+          <button id="demo-summary-btn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            <span>ดูหน้าสรุปตัวอย่าง</span>
+          </button>
+          <a id="demo-exit-btn" href="./index.html" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600/90 hover:bg-rose-500 text-white text-xs font-bold transition">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <span>ออกจากสาธิต</span>
+          </a>
+        </div>
+      </div>
+    </div>
+
     <!-- Top HUD -->
     <header class="shrink-0 bg-white border-b border-slate-200 px-4 py-2.5 shadow-sm">
       <div class="max-w-[1360px] mx-auto flex items-center justify-between gap-3">
@@ -353,6 +381,18 @@
         <button id="return-roster-btn" type="button" class="w-full sm:w-auto px-7 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-base shadow-lg shadow-blue-600/20 transition">
           กลับหน้าเลือกรายชื่อทันที
         </button>
+      </div>
+
+      <!-- Demo Mode Summary Actions (Strictly Hidden Unless ?demo=1) -->
+      <div id="demo-summary-actions" class="hidden pt-2 flex flex-wrap items-center justify-center gap-3">
+        <button id="demo-back-btn" type="button" class="inline-flex items-center justify-center gap-2 px-7 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-base shadow-lg shadow-blue-600/20 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+          <span>กลับไปสาธิตต่อ</span>
+        </button>
+        <a href="./index.html" class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl border-2 border-slate-200 hover:bg-slate-100 text-slate-700 font-bold text-base transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          <span>ออกจากสาธิต</span>
+        </a>
       </div>
     </div>
   </section>

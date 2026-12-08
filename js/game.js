@@ -18,8 +18,34 @@ import {
   KEDMANEE_CHAR_MAP,
   KEDMANEE_CODE_MAP,
   resolveKedmaneeChar,
+  setKeyboardInteractive,
 } from './keyboard.js';
 import { icon } from './icons.js';
+
+// Strict URL-only Teacher Touch Demo Mode isolation (?demo=1)
+const isDemoMode = new URLSearchParams(window.location.search).get('demo') === '1';
+
+const DEMO_STUDENT = {
+  student_id: 'DEMO',
+  student_no: 1,
+  full_name: 'เด็กชายสมชาย ตัวอย่าง',
+  default_shift: 1,
+};
+
+const DEMO_STAGE_OPTIONS = [
+  { id: 'PRETEST_A', mode: 'PRETEST', label: 'ทดสอบก่อนเรียน (Pretest — ปิดไฟนำทาง)' },
+  { id: 'STAGE_1', mode: 'PRACTICE', label: 'ระยะ 1 • ด่าน 1: แป้นเหย้า (ฝึกทีละคำ)' },
+  { id: 'STAGE_2', mode: 'PRACTICE', label: 'ระยะ 1 • ด่าน 2: สระ-วรรณยุกต์ (ฝึกทีละคำ)' },
+  { id: 'STAGE_3', mode: 'PRACTICE', label: 'ระยะ 1 • ด่าน 3: แถวบน (ฝึกทีละคำ)' },
+  { id: 'STAGE_4', mode: 'PRACTICE', label: 'ระยะ 1 • ด่าน 4: แถวล่าง (ฝึกทีละคำ)' },
+  { id: 'STAGE_5', mode: 'PRACTICE', label: 'ระยะ 2 • ด่าน 5: พิมพ์ต่อเนื่องไม่ยกแคร่ (ไฟเต็ม)' },
+  { id: 'STAGE_6', mode: 'PRACTICE', label: 'ระยะ 2 • ด่าน 6: ยกแคร่ Shift (ไฟเต็ม)' },
+  { id: 'STAGE_7', mode: 'PRACTICE', label: 'ระยะ 2 • ด่าน 7: คำศัพท์ผสมระดับกลาง (ไฟเต็ม)' },
+  { id: 'STAGE_8', mode: 'PRACTICE', label: 'ระยะ 2 • ด่าน 8: คำประสม (ไฟเฉพาะเมื่อผิด)' },
+  { id: 'STAGE_9', mode: 'PRACTICE', label: 'ระยะ 3 • ด่าน 9: เรียงความชีวิตประจำวัน (ต่อเนื่อง)' },
+  { id: 'STAGE_10', mode: 'PRACTICE', label: 'ระยะ 3 • ด่าน 10: เรียงความแนะนำตัว (ชื่อ-เลขที่จริง)' },
+  { id: 'POSTTEST_A', mode: 'POSTTEST', label: 'ทดสอบหลังเรียน (Posttest — ปิดไฟนำทาง)' },
+];
 
 const PENDING_LOGS_KEY = 'thai_typing_pending_logs';
 const COMBINING_MARKS = new Set([
@@ -156,6 +182,11 @@ const els = {
   confirmCancelBtn: document.getElementById('confirm-cancel-btn'),
 
   // Screen 3
+  demoControlBar: document.getElementById('demo-control-bar'),
+  demoStageSelect: document.getElementById('demo-stage-select'),
+  demoRestartBtn: document.getElementById('demo-restart-btn'),
+  demoSummaryBtn: document.getElementById('demo-summary-btn'),
+  demoExitBtn: document.getElementById('demo-exit-btn'),
   hudStudentNo: document.getElementById('hud-student-no'),
   hudStudentName: document.getElementById('hud-student-name'),
   hudModeBadge: document.getElementById('hud-mode-badge'),
@@ -205,6 +236,8 @@ const els = {
   logoutCountdownSec: document.getElementById('logout-countdown-sec'),
   logoutProgressBar: document.getElementById('logout-progress-bar'),
   returnRosterBtn: document.getElementById('return-roster-btn'),
+  demoSummaryActions: document.getElementById('demo-summary-actions'),
+  demoBackBtn: document.getElementById('demo-back-btn'),
 };
 
 // ============================================================================
@@ -264,6 +297,7 @@ const state = {
   debugHistory: [],
 
   // Summary / Logout state
+  demoStageId: 'STAGE_5',
   lastPayload: null,
   logoutIntervalId: null,
   logoutRemainingSec: 15,
@@ -319,6 +353,7 @@ function writePendingLogs(list) {
 }
 
 function enqueuePendingLog(payload) {
+  if (isDemoMode) return;
   const list = readPendingLogs();
   const exists = list.some((item) => item.p_log_id === payload.p_log_id);
   if (!exists) {
@@ -328,11 +363,15 @@ function enqueuePendingLog(payload) {
 }
 
 function removePendingLog(logId) {
+  if (isDemoMode) return;
   const list = readPendingLogs().filter((item) => item.p_log_id !== logId);
   writePendingLogs(list);
 }
 
 async function submitSinglePayload(payload) {
+  if (isDemoMode) {
+    return { ok: false, retryable: false, code: 'DEMO_MODE_BLOCKED' };
+  }
   const { data, error } = await supabase.rpc('submit_typing_log', payload);
   if (error) {
     const errText = extractRpcErrorText(error);
@@ -356,6 +395,7 @@ async function submitSinglePayload(payload) {
 }
 
 async function flushPendingLogsOnStartup() {
+  if (isDemoMode) return;
   const queue = readPendingLogs();
   if (queue.length === 0) {
     els.pinOfflineBanner.classList.add('hidden');
@@ -439,6 +479,9 @@ function initDeviceTagUI() {
 // Screen 1 -> Screen 2: Verify PIN & Load Full-Width Roster (Fix 4)
 // ============================================================================
 async function fetchSessionAndRoster(pin) {
+  if (isDemoMode) {
+    throw new Error('DEMO_MODE_BLOCKED');
+  }
   const { data, error } = await supabase.rpc('verify_session_and_get_roster', {
     p_pin: pin,
   });
@@ -1053,6 +1096,9 @@ function startGameplay(student) {
   if (!state.keyboard) {
     state.keyboard = new KedmaneeKeyboard(els.keyboardContainer);
   }
+  // Strictly non-interactive in Student Mode; interactive touchscreen ONLY in ?demo=1
+  setKeyboardInteractive(state.keyboard, isDemoMode, isDemoMode ? handleVirtualKeyPress : null);
+  state.keyboard.clearDemoShift();
 
   const session = state.session;
   const stageMeta = getStageMeta(session.stage_id);
@@ -1116,9 +1162,15 @@ function startGameplay(student) {
     els.hudEngineBadge.className = 'hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-800 text-amber-300 whitespace-nowrap';
   }
 
-  els.hudTimer.textContent = formatTimer(session.duration_sec);
-  els.hudTimer.parentElement.classList.remove('bg-rose-600');
-  els.hudTimer.parentElement.classList.add('bg-slate-900');
+  if (isDemoMode) {
+    els.hudTimer.textContent = 'โหมดสาธิต';
+    els.hudTimer.parentElement.classList.remove('bg-rose-600', 'bg-slate-900');
+    els.hudTimer.parentElement.classList.add('bg-amber-600');
+  } else {
+    els.hudTimer.textContent = formatTimer(session.duration_sec);
+    els.hudTimer.parentElement.classList.remove('bg-rose-600', 'bg-amber-600');
+    els.hudTimer.parentElement.classList.add('bg-slate-900');
+  }
   els.hudWpm.textContent = '0';
   els.hudAcc.textContent = '100%';
   els.hudCombo.innerHTML = `<span>0</span>${icon('flame', 'w-4 h-4 text-orange-500')}`;
@@ -1197,6 +1249,18 @@ function startCountdownTimer() {
   state.startedAtMs = performance.now();
   els.startPromptHint.classList.add('hidden');
   els.singleStartHint.classList.add('hidden');
+
+  if (isDemoMode) {
+    // Demo Mode: elapsed count-up timer — NEVER auto-ends while teacher is demonstrating
+    els.hudTimer.textContent = '00:00';
+    state.timerIntervalId = setInterval(() => {
+      if (!state.isPlaying) return;
+      const elapsedSec = (performance.now() - state.startedAtMs) / 1000;
+      els.hudTimer.textContent = formatTimer(Math.floor(elapsedSec));
+      updateLiveMetricsUI();
+    }, 150);
+    return;
+  }
 
   const totalSec = state.session.duration_sec;
 
@@ -1693,6 +1757,38 @@ function handleMultiWordKeydown(event, capsLockOn) {
   }
 }
 
+function processTypingInput(input) {
+  if (state.currentScreen !== 'game' || !state.isPlaying) return;
+
+  const normalized = {
+    code: input.code || '',
+    key: input.key ?? '',
+    shiftKey: Boolean(input.shiftKey),
+    isComposing: Boolean(input.isComposing),
+    isVirtual: Boolean(input.isVirtual),
+    preventDefault: typeof input.preventDefault === 'function' ? input.preventDefault : () => {},
+  };
+  const capsLockOn = Boolean(input.capsLockOn);
+
+  if (state.typingStyle === 'SINGLE_WORD') {
+    handleSingleWordKeydown(normalized, capsLockOn);
+  } else {
+    handleMultiWordKeydown(normalized, capsLockOn);
+  }
+}
+
+function handleVirtualKeyPress(virtualInput) {
+  if (!isDemoMode || state.currentScreen !== 'game' || !state.isPlaying) return;
+  processTypingInput({
+    code: virtualInput.code,
+    key: virtualInput.key,
+    shiftKey: Boolean(virtualInput.shiftKey),
+    capsLockOn: false,
+    isComposing: false,
+    isVirtual: true,
+  });
+}
+
 function handleGameKeydown(event) {
   if (state.currentScreen !== 'game') return;
 
@@ -1702,6 +1798,9 @@ function handleGameKeydown(event) {
     toggleKeyDebugger();
     return;
   }
+
+  // Allow teacher to operate the Demo Stage dropdown cleanly if focused
+  if (isDemoMode && event.target === els.demoStageSelect) return;
 
   if (!state.isPlaying) return;
 
@@ -1733,11 +1832,15 @@ function handleGameKeydown(event) {
     return;
   }
 
-  if (state.typingStyle === 'SINGLE_WORD') {
-    handleSingleWordKeydown(event, capsLockOn);
-  } else {
-    handleMultiWordKeydown(event, capsLockOn);
-  }
+  processTypingInput({
+    code: event.code,
+    key: event.key,
+    shiftKey: Boolean(event.shiftKey),
+    capsLockOn,
+    isComposing: Boolean(event.isComposing),
+    isVirtual: false,
+    preventDefault: () => event.preventDefault(),
+  });
 }
 
 // ============================================================================
@@ -1760,7 +1863,10 @@ function renderStarsSvg(count) {
 }
 
 function buildSubmissionPayload(actualDurationSec) {
-  const durationActualSec = Math.max(1, Math.min(state.session.duration_sec, Math.round(actualDurationSec)));
+  const rawDuration = Math.max(1, Math.round(actualDurationSec));
+  const durationActualSec = isDemoMode
+    ? rawDuration
+    : Math.max(1, Math.min(state.session.duration_sec, rawDuration));
   const durationMin = Math.max(durationActualSec / 60, 1 / 60);
   const { correctChars, totalKeystrokes } = getLiveScoringCounts();
 
@@ -1913,20 +2019,19 @@ function finishGameplay(actualDurationSec) {
   clearInterval(state.timerIntervalId);
   state.timerIntervalId = null;
   state.keyboard?.clearHighlights();
+  state.keyboard?.clearDemoShift();
   soundEngine.playFinish();
 
   const payload = buildSubmissionPayload(actualDurationSec);
-  state.lastPayload = payload;
-
-  enqueuePendingLog(payload);
-
   const starsCount = computeStars(payload.p_net_wpm, payload.p_accuracy_pct);
   const stageMeta = getStageMeta(state.session.stage_id);
   const modeLabel = MODE_LABELS[state.session.mode] || state.session.mode;
 
   els.summaryStars.innerHTML = renderStarsSvg(starsCount);
   els.summaryStudentLabel.textContent = `เลขที่ ${state.selectedStudent.student_no} — ${state.selectedStudent.full_name}`;
-  els.summaryStageLabel.textContent = `ครั้งที่ ${state.session.week_no} • ${modeLabel} • ${stageMeta.title}`;
+  els.summaryStageLabel.textContent = isDemoMode
+    ? `โหมดสาธิต • ${modeLabel} • ${stageMeta.title}`
+    : `ครั้งที่ ${state.session.week_no} • ${modeLabel} • ${stageMeta.title}`;
   els.summaryNetWpm.textContent = formatNumber(payload.p_net_wpm, 2);
   els.summaryGrossWpm.textContent = formatNumber(payload.p_gross_wpm, 2);
   els.summaryAcc.textContent = `${formatNumber(payload.p_accuracy_pct, 2)}%`;
@@ -1935,12 +2040,69 @@ function finishGameplay(actualDurationSec) {
   els.summaryWarnings.textContent = `${payload.p_eng_lang_warnings} ครั้ง`;
 
   stopAutoLogoutCountdown();
+
+  if (isDemoMode) {
+    // Zero DB calls, zero localStorage writes, zero auto-logout countdown in Demo Mode
+    state.lastPayload = null;
+    els.summaryRetryBtn.classList.add('hidden');
+    els.logoutCountdownWrap.classList.add('hidden');
+    els.demoSummaryActions.classList.remove('hidden');
+    setSaveStatusBanner('warning', 'info', 'โหมดสาธิต — ไม่มีการบันทึกคะแนนลงฐานข้อมูล');
+    showScreen('summary');
+    return;
+  }
+
+  state.lastPayload = payload;
+  enqueuePendingLog(payload);
+  els.logoutCountdownWrap.classList.remove('hidden');
+  els.demoSummaryActions.classList.add('hidden');
   els.logoutCountdownSec.textContent = '15';
   els.logoutProgressBar.style.transition = 'none';
   els.logoutProgressBar.style.width = '100%';
 
   showScreen('summary');
   submitWithRetries(payload, 3);
+}
+
+// ============================================================================
+// Isolated Teacher Touch Demo Mode (?demo=1)
+// ============================================================================
+function populateDemoStageSelector() {
+  if (!els.demoStageSelect) return;
+  els.demoStageSelect.innerHTML = DEMO_STAGE_OPTIONS.map(
+    (opt) => `<option value="${escapeHtml(opt.id)}">${escapeHtml(opt.label)}</option>`
+  ).join('');
+  els.demoStageSelect.value = state.demoStageId;
+}
+
+function startDemoRound(stageId = state.demoStageId) {
+  if (!isDemoMode) return;
+  const option = DEMO_STAGE_OPTIONS.find((opt) => opt.id === stageId) || DEMO_STAGE_OPTIONS[5];
+  state.demoStageId = option.id;
+  if (els.demoStageSelect) {
+    els.demoStageSelect.value = option.id;
+  }
+
+  state.pin = '';
+  state.students = [DEMO_STUDENT];
+  state.session = {
+    session_id: 'DEMO-SESSION',
+    session_date: '',
+    week_no: 0,
+    mode: option.mode,
+    stage_id: option.id,
+    duration_sec: 180,
+  };
+
+  startGameplay(DEMO_STUDENT);
+}
+
+function openDemoSummaryPreview() {
+  if (!isDemoMode || !state.isPlaying) return;
+  const elapsedSec = state.timerStarted
+    ? Math.max(1, (performance.now() - state.startedAtMs) / 1000)
+    : 1;
+  finishGameplay(elapsedSec);
 }
 
 // ============================================================================
@@ -2065,8 +2227,40 @@ function bindEvents() {
     returnToRosterAndRefresh();
   });
 
+  if (els.demoStageSelect) {
+    els.demoStageSelect.addEventListener('change', () => {
+      if (!isDemoMode) return;
+      const nextStageId = els.demoStageSelect.value;
+      els.demoStageSelect.blur();
+      startDemoRound(nextStageId);
+    });
+  }
+
+  if (els.demoRestartBtn) {
+    els.demoRestartBtn.addEventListener('click', () => {
+      if (!isDemoMode) return;
+      els.demoRestartBtn.blur();
+      startDemoRound(state.demoStageId);
+    });
+  }
+
+  if (els.demoSummaryBtn) {
+    els.demoSummaryBtn.addEventListener('click', () => {
+      if (!isDemoMode) return;
+      els.demoSummaryBtn.blur();
+      openDemoSummaryPreview();
+    });
+  }
+
+  if (els.demoBackBtn) {
+    els.demoBackBtn.addEventListener('click', () => {
+      if (!isDemoMode) return;
+      startDemoRound(state.demoStageId);
+    });
+  }
+
   window.addEventListener('online', () => {
-    if (state.currentScreen === 'pin') {
+    if (!isDemoMode && state.currentScreen === 'pin') {
       flushPendingLogsOnStartup();
     }
   });
@@ -2075,6 +2269,15 @@ function bindEvents() {
 function init() {
   initDeviceTagUI();
   bindEvents();
+
+  if (isDemoMode) {
+    document.body.classList.add('demo-mode-active');
+    els.demoControlBar?.classList.remove('hidden');
+    populateDemoStageSelector();
+    startDemoRound('STAGE_5');
+    return;
+  }
+
   showScreen('pin');
   flushPendingLogsOnStartup();
   els.pinInput.focus();

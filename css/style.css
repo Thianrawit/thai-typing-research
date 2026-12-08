@@ -313,6 +313,7 @@ body {
   border-bottom-color: var(--key-shadow);
   border-radius: 8px;
   color: #1e293b;
+  pointer-events: none;
   transition: transform 70ms ease, background-color 90ms ease, border-color 90ms ease, color 90ms ease;
   will-change: transform, background-color;
 }
@@ -447,6 +448,7 @@ body {
 }
 
 .kb-shift-hold-badge,
+.kb-shift-latch-badge,
 .kb-action-badge {
   display: none;
   margin-left: 4px;
@@ -458,6 +460,11 @@ body {
   color: #b45309;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
   white-space: nowrap;
+}
+
+.kb-shift-latch-badge {
+  background: #fef08a;
+  color: #78350f;
 }
 
 .kb-bs-badge {
@@ -608,6 +615,55 @@ body {
 .kb-key.key-press-error .kb-glyph-normal,
 .kb-key.key-press-error .kb-glyph-shift {
   color: #ffffff !important;
+}
+
+/* ==========================================================================
+   Teacher Touch Demo Mode Interactive Keyboard (Strictly Isolated to ?demo=1)
+   ========================================================================== */
+
+.kb-demo-interactive .kb-key {
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.kb-demo-interactive .kb-key:hover {
+  border-color: #94a3b8;
+  background-color: #f8fafc;
+}
+
+.kb-demo-interactive .kb-key:active {
+  transform: translateY(2px) scale(0.985);
+  border-bottom-width: 1.5px;
+}
+
+/* Prominent Sticky Shift Latched State (Clearly Visible From Back of Classroom) */
+.kb-demo-interactive .kb-key.kb-shift-latched {
+  background: linear-gradient(135deg, #f59e0b 0%, #eab308 100%) !important;
+  border-color: #b45309 !important;
+  border-bottom-color: #78350f !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.55), 0 4px 12px rgba(217, 119, 6, 0.35);
+  z-index: 4;
+}
+
+.kb-demo-interactive .kb-key.kb-shift-latched .kb-shift-hold-badge {
+  display: none !important;
+}
+
+.kb-demo-interactive .kb-key.kb-shift-latched .kb-shift-latch-badge {
+  display: inline-block;
+}
+
+/* Keep Demo Bar + Canvas + Keyboard inside 100vh on 1280x720 touchscreens */
+@media (max-height: 760px) {
+  .demo-mode-active #typing-canvas {
+    padding-top: 0.9rem;
+    padding-bottom: 0.9rem;
+  }
 }
 
 /* Sortable table cursor & scrollbar polish */
