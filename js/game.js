@@ -208,6 +208,7 @@ const els = {
   nextWordsPreview: document.getElementById('next-words-preview'),
   singleStartHint: document.getElementById('single-start-hint'),
   multiWordZone: document.getElementById('multi-word-zone'),
+  mtCharGuideBar: document.getElementById('mt-char-guide-bar'),
   typingCanvas: document.getElementById('typing-canvas'),
   mtWordsViewport: document.getElementById('mt-words-viewport'),
   mtWordsTrack: document.getElementById('mt-words-track'),
@@ -276,6 +277,7 @@ const state = {
   typedChars: [],
   currentScrollLines: 0,
   resizeTimer: null,
+  onErrorGuideActive: false,
   completedCorrectChars: 0,
   backspaceCount: 0,
 
@@ -815,6 +817,13 @@ function getLiveScoringCounts() {
   return { correctChars, totalKeystrokes };
 }
 
+function isUnsafePartialOverlay(clusterText, typedPrefix) {
+  return (
+    (clusterText.includes('\u0E33') && /[\u0E48-\u0E4B]/.test(typedPrefix)) ||
+    (/^[ญฐ]/.test(clusterText) && /[\u0E38\u0E39\u0E3A]/.test(clusterText))
+  );
+}
+
 function renderActiveWord() {
   const entry = getActiveWordEntry();
   if (!entry) return;
@@ -830,6 +839,7 @@ function renderActiveWord() {
 
     if (typedLen <= cluster.startIdx) {
       span.className = 'thai-cluster mt-cluster mt-cluster-untyped';
+      delete span.dataset.typedPrefix;
     } else {
       const checkEnd = Math.min(typedLen - 1, cluster.endIdx);
       let clusterWrong = false;
@@ -843,10 +853,21 @@ function renderActiveWord() {
 
       if (clusterWrong) {
         span.className = 'thai-cluster mt-cluster mt-cluster-wrong';
+        delete span.dataset.typedPrefix;
       } else if (typedLen > cluster.endIdx) {
         span.className = 'thai-cluster mt-cluster mt-cluster-correct';
+        delete span.dataset.typedPrefix;
       } else {
-        span.className = 'thai-cluster mt-cluster mt-cluster-partial';
+        // Partially typed cluster with zero mismatches:
+        // Use 2-layer ::before prefix overlay so typed base chars are emerald (#4ade80) while untyped marks stay gray (#64748b)
+        const typedPrefix = cluster.chars.slice(0, typedLen - cluster.startIdx).join('');
+        if (typedPrefix.length > 0 && typedPrefix.length < cluster.text.length && !isUnsafePartialOverlay(cluster.text, typedPrefix)) {
+          span.className = 'thai-cluster mt-cluster mt-cluster-partial';
+          span.dataset.typedPrefix = typedPrefix;
+        } else {
+          span.className = 'thai-cluster mt-cluster mt-cluster-partial-fallback';
+          delete span.dataset.typedPrefix;
+        }
       }
     }
   }
@@ -862,6 +883,99 @@ function renderActiveWord() {
   }
 
   els.typingCanvas.classList.toggle('mt-canvas-error', wordHasError);
+}
+
+function renderTopCharGuideBar() {
+  if (!els.mtCharGuideBar) return;
+
+  // Strict Research Integrity Lock: completely hidden in PRETEST/POSTTEST (guideMode === 'NONE') and SINGLE_WORD mode
+  if (state.typingStyle !== 'MULTI_WORD' || state.guideMode === 'NONE') {
+    els.mtCharGuideBar.classList.add('hidden');
+    els.mtCharGuideBar.innerHTML = '';
+    return;
+  }
+
+  const entry = getActiveWordEntry();
+  if (!entry) {
+    els.mtCharGuideBar.classList.add('hidden');
+    els.mtCharGuideBar.innerHTML = '';
+    return;
+  }
+
+  const hasError = hasActiveWordError();
+  const showContent =
+    state.guideMode === 'FULL' ||
+    (state.guideMode === 'ON_ERROR' && (hasError || state.onErrorGuideActive));
+
+  // In ON_ERROR mode when no mistake is active, keep minimal neutral spacer (zero vertical layout jump)
+  if (!showContent) {
+    els.mtCharGuideBar.className = 'w-full max-w-[1320px] mx-auto h-12 mb-2 px-3 rounded-2xl border border-transparent bg-transparent flex items-center justify-center gap-1.5 overflow-hidden select-none opacity-0 pointer-events-none transition-opacity duration-150';
+    els.mtCharGuideBar.innerHTML = '';
+    return;
+  }
+
+  els.mtCharGuideBar.className = 'w-full max-w-[1320px] mx-auto h-12 mb-2 px-3 rounded-2xl bg-white/95 border border-slate-200/90 shadow-xs flex items-center justify-center gap-1.5 overflow-hidden select-none transition-opacity duration-150';
+
+  const expectedChars = entry.chars;
+  const len = expectedChars.length;
+  const leadingCorrect = getActiveCorrectPrefixCount();
+  const isReadyForSpace = !hasError && state.typedChars.length === len;
+  const firstMismatchIdx = hasError && leadingCorrect < len ? leadingCorrect : -1;
+
+  // Sliding window (max 15 tiles) for long Thai essay tokens (>16 chars) so bar never wraps onto 2 lines
+  const cursorIdx = hasError
+    ? (firstMismatchIdx >= 0 ? firstMismatchIdx : Math.max(0, len - 1))
+    : isReadyForSpace
+      ? Math.max(0, len - 1)
+      : leadingCorrect;
+
+  let start = 0;
+  let end = len;
+  if (len > 16) {
+    start = Math.max(0, Math.min(cursorIdx - 5, len - 15));
+    end = Math.min(len, start + 15);
+  }
+
+  const parts = [];
+  if (!hasError && !isReadyForSpace) {
+    parts.push('<span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-[11px] font-bold shrink-0 mr-1">พิมพ์ตัวนี้</span>');
+  }
+  if (start > 0) {
+    parts.push('<span class="mt-guide-ellipsis" aria-hidden="true">…</span>');
+  }
+
+  for (let i = start; i < end; i += 1) {
+    const ch = expectedChars[i];
+    const isCombining = /^[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]$/.test(ch);
+    const label = isCombining ? `\u25CC${ch}` : ch;
+
+    let cls = 'bg-white border-slate-200 text-slate-500 font-semibold';
+    if (hasError && i === firstMismatchIdx) {
+      cls = 'bg-red-500 text-white border-red-500 shadow-xs font-extrabold';
+    } else if (i < leadingCorrect) {
+      cls = 'bg-emerald-500/15 border-emerald-400 text-emerald-700 font-bold';
+    } else if (!hasError && !isReadyForSpace && i === leadingCorrect) {
+      cls = 'mt-guide-tile-active bg-blue-600 text-white border-blue-600 shadow-sm scale-105 font-bold';
+    }
+
+    parts.push(`<span class="mt-guide-tile ${cls}">${escapeHtml(label)}</span>`);
+  }
+
+  if (end < len) {
+    parts.push('<span class="mt-guide-ellipsis" aria-hidden="true">…</span>');
+  }
+
+  if (isReadyForSpace) {
+    parts.push(
+      `<span class="inline-flex items-center gap-1 h-9 px-3 ml-1 rounded-xl bg-gradient-to-r from-emerald-500 to-sky-500 text-white border border-emerald-600 text-xs font-extrabold shadow-xs shrink-0">${icon('check', 'w-3.5 h-3.5')}<span>เว้นวรรค</span></span>`
+    );
+  } else if (hasError) {
+    parts.push(
+      `<span class="inline-flex items-center gap-1.5 h-9 px-2.5 ml-1 rounded-xl bg-red-500 text-white border border-red-600 text-xs font-bold shadow-xs shrink-0">${icon('deleteKey', 'w-3.5 h-3.5')}<span>กด ลบ (Backspace)</span></span>`
+    );
+  }
+
+  els.mtCharGuideBar.innerHTML = parts.join('');
 }
 
 function clearActiveShake() {
@@ -1019,37 +1133,8 @@ function renderHelperStrip() {
     return;
   }
 
-  // PRACTICE Mode (STAGE_5-STAGE_7, guideMode === 'FULL') — Priority 4: Combining-mark sequence pills when cluster >1 char
-  if (state.guideMode === 'FULL') {
-    const activeCluster = entry.clusters.find(
-      (c) => typedLen >= c.startIdx && typedLen <= c.endIdx
-    );
-    if (activeCluster && activeCluster.chars.length > 1) {
-      els.startPromptHint.classList.add('hidden');
-      els.helperContent.classList.remove('hidden');
-
-      const pillsHtml = activeCluster.chars
-        .map((ch, offset) => {
-          const idx = activeCluster.startIdx + offset;
-          const label = COMBINING_MARKS.has(ch) ? `◌${ch}` : ch;
-          let cls = 'bg-white text-slate-500 border-slate-200';
-          if (idx < typedLen) {
-            cls = 'bg-emerald-50 text-emerald-700 border-emerald-300 font-bold';
-          } else if (idx === typedLen) {
-            cls = 'bg-blue-600 text-white border-blue-700 font-extrabold scale-105 shadow-xs';
-          }
-          return `<span class="inline-flex items-center justify-center min-w-[28px] h-7 px-2 rounded-lg border text-xs leading-none transition-transform ${cls}">${escapeHtml(label)}</span>`;
-        })
-        .join('');
-
-      els.helperContent.innerHTML = `
-        <span class="text-xs font-bold text-slate-500 mr-1">ลำดับพิมพ์:</span>
-        ${pillsHtml}
-      `;
-      return;
-    }
-  }
-
+  // Top Character Sequence Guide Bar (#mt-char-guide-bar) renders full char-by-char tiles above the canvas.
+  // Keep bottom strip clean for Start Prompt, Spacebar-ready, and Backspace error hints only.
   els.helperContent.classList.add('hidden');
   els.helperContent.innerHTML = '';
   els.startPromptHint.classList.toggle('hidden', state.timerStarted);
@@ -1133,6 +1218,7 @@ function startGameplay(student) {
   state.wordEntries = [];
   state.typedChars = [];
   state.currentScrollLines = 0;
+  state.onErrorGuideActive = false;
   clearActiveShake();
   state.completedCorrectChars = 0;
   state.backspaceCount = 0;
@@ -1198,6 +1284,7 @@ function startGameplay(student) {
     state.wordIndex = 0;
     loadSingleWord(state.words[0]);
     els.singleStartHint.classList.remove('hidden');
+    renderTopCharGuideBar();
 
     showScreen('game');
     renderSingleWordZone();
@@ -1212,6 +1299,7 @@ function startGameplay(student) {
 
     showScreen('game');
     renderActiveWord();
+    renderTopCharGuideBar();
     renderHelperStrip();
     updateKeyboardGuide();
     updateScrollAndCaret(false);
@@ -1567,6 +1655,7 @@ function handleMultiWordKeydown(event, capsLockOn) {
     state.keyboard.flashKeyPress('Backspace', 'neutral');
 
     renderActiveWord();
+    renderTopCharGuideBar();
     updateScrollAndCaret(true);
     renderHelperStrip();
     updateKeyboardGuide();
@@ -1586,6 +1675,7 @@ function handleMultiWordKeydown(event, capsLockOn) {
       entry.el.classList.add('mt-word-completed');
       for (const span of entry.clusterEls) {
         span.className = 'thai-cluster mt-cluster';
+        delete span.dataset.typedPrefix;
       }
       entry.extraEl.textContent = '';
       entry.extraEl.classList.add('hidden');
@@ -1595,6 +1685,7 @@ function handleMultiWordKeydown(event, capsLockOn) {
       state.wordsCompleted += 1;
       state.typedChars = [];
       state.wordIndex += 1;
+      state.onErrorGuideActive = false;
       clearSpaceBlockedHint();
 
       ensureUpcomingWords();
@@ -1602,6 +1693,7 @@ function handleMultiWordKeydown(event, capsLockOn) {
       state.keyboard.flashKeyPress('Space', true);
 
       renderActiveWord();
+      renderTopCharGuideBar();
       updateScrollAndCaret(true);
       renderHelperStrip();
       updateKeyboardGuide();
@@ -1733,11 +1825,13 @@ function handleMultiWordKeydown(event, capsLockOn) {
     if (state.currentCombo > state.maxCombo) {
       state.maxCombo = state.currentCombo;
     }
+    state.onErrorGuideActive = false;
     soundEngine.playCorrect();
     state.keyboard.flashKeyPress(event.code, true);
   } else {
     state.currentCombo = 0;
     state.errorKeystrokes += 1;
+    state.onErrorGuideActive = true;
     const targetWeakChar = expectedChars[Math.min(idx, expectedChars.length - 1)];
     if (targetWeakChar) {
       state.weakKeys[targetWeakChar] = (state.weakKeys[targetWeakChar] || 0) + 1;
@@ -1747,6 +1841,7 @@ function handleMultiWordKeydown(event, capsLockOn) {
   }
 
   renderActiveWord();
+  renderTopCharGuideBar();
   updateScrollAndCaret(true);
   renderHelperStrip();
   updateKeyboardGuide();

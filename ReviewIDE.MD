@@ -20,7 +20,20 @@
 
 ---
 
-## 2. Isolated Teacher Touch Demo Mode (`?demo=1`) for Classroom Touchscreens (Revision 14)
+## 2. 2-Layer Partial Thai Cluster Overlay & Top Character-Sequence Guide Bar (Revision 15)
+
+- **Crisp Partial-Cluster Coloring via 2-Layer `::before` Overlay (`css/style.css`, `js/game.js`):**
+  - Replaced ambiguous light-green `#86efac` partial coloring with a zero-nested-span `::before` prefix overlay (`data-typed-prefix` + `.mt-cluster-partial::before` in `#4ade80` over `#64748b` base cluster) so typing `ฝ` in `ฝั` turns `ฝ` emerald green while keeping untyped `ั` unmistakably gray with zero HarfBuzz mark sinking.
+  - Added `isUnsafePartialOverlay(clusterText, typedPrefix)` guard catching `SARA AM` tone-height shifts (`น้` inside `น้ำ`) and `ญ`/`ฐ` + below-vowel base-tail removal ligatures, applying `.mt-cluster-partial-fallback` (distinct sky blue `#38bdf8` + bottom underline) instead.
+  - Cleared `data-typed-prefix` cleanly on untyped, wrong (`#f87171`), fully typed (`#4ade80`), and Spacebar-completed (`#f8fafc`) clusters.
+- **Top Character-by-Character Sequence Guide Bar (`index.html`, `css/style.css`, `js/game.js`):**
+  - Added `#mt-char-guide-bar` (`h-12`, single row, `Noto Sans Thai`) directly above `#typing-canvas` inside `#multi-word-zone`, keeping Screen 3 + virtual keyboard cleanly inside `100vh` on `1280x720`–`1920x1080`.
+  - Enforced strict Research Integrity Lock: visible in `MULTI_WORD` + `guideMode === 'FULL'` (`STAGE_5`–`STAGE_7`), shown in `guideMode === 'ON_ERROR'` (`STAGE_8`–`STAGE_10`) only while an error exists or immediately after a mistake (neutral zero-jump spacer otherwise), and completely hidden (`display: none`) in `PRETEST`/`POSTTEST` (`guideMode === 'NONE'`) and `SINGLE_WORD`.
+  - Implemented dotted-circle `◌` combining-mark prefixes (`◌ั`, `◌ิ`, `◌่`, `◌ุ`), emerald done tiles, high-contrast blue active tile with downward pointer + `"พิมพ์ตัวนี้"` badge, `[ เว้นวรรค ]` ready pill, red mismatched tile + `"กด ลบ (Backspace)"` (`deleteKey` SVG) error pill, and a 15-tile sliding window with `…` edge markers for long `STAGE_9`–`STAGE_10` essay clauses (`>16` chars).
+
+---
+
+## 3. Previous Updates (Revision 14 — Isolated Teacher Touch Demo Mode `?demo=1`)
 
 - **Strict Research Integrity Separation (`index.html`, `js/game.js`, `js/keyboard.js`, `css/style.css`):**
   - Demo Mode activates strictly via `?demo=1` URL query parameter; zero Demo buttons exist on Screen 1 (PIN) or Screen 2 (Roster).

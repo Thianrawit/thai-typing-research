@@ -179,12 +179,97 @@ body {
   color: #64748b;
 }
 
+/* 2-Layer ::before Prefix Overlay — Colors ONLY typed prefix emerald while keeping untyped marks gray (zero nested spans) */
 .mt-cluster-partial {
-  color: #86efac;
+  position: relative;
+  display: inline-block;
+  color: #64748b;
+}
+
+.mt-cluster-partial::before {
+  content: attr(data-typed-prefix);
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: #4ade80;
+  pointer-events: none;
+  white-space: pre;
+  font: inherit;
+  line-height: inherit;
+  letter-spacing: 0;
+  font-kerning: inherit;
+  text-rendering: inherit;
+  font-feature-settings: inherit;
+}
+
+/* Unsafe OpenType ligature/SARA-AM partial fallback (distinct sky-blue in-progress state, never ambiguous light green) */
+.mt-cluster-partial-fallback {
+  position: relative;
+  display: inline-block;
+  color: #38bdf8;
+}
+
+.mt-cluster-partial-fallback::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0.34em;
+  height: 2.5px;
+  border-radius: 99px;
+  background: rgba(56, 189, 248, 0.85);
 }
 
 .mt-cluster-correct {
   color: #4ade80;
+}
+
+/* Top Character-by-Character Sequence Guide Bar Tiles (Noto Sans Thai for crisp ◌ marks) */
+.mt-guide-tile {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 36px;
+  padding: 0 7px;
+  border-radius: 10px;
+  border-width: 1.5px;
+  border-style: solid;
+  font-family: 'Noto Sans Thai', 'Sarabun', sans-serif;
+  font-size: 1rem;
+  line-height: 1.35;
+  letter-spacing: 0 !important;
+  font-feature-settings: "ccmp" 1, "mark" 1, "mkmk" 1;
+  flex-shrink: 0;
+  transition: transform 90ms ease, background-color 90ms ease, border-color 90ms ease, color 90ms ease;
+}
+
+.mt-guide-tile-active::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 5px solid #2563eb;
+}
+
+.mt-guide-ellipsis {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 0.78rem;
+  font-weight: 700;
+  flex-shrink: 0;
 }
 
 .mt-cluster-wrong {
@@ -658,11 +743,20 @@ body {
   display: inline-block;
 }
 
-/* Keep Demo Bar + Canvas + Keyboard inside 100vh on 1280x720 touchscreens */
+/* Keep Top Guide Bar + Demo Bar + Canvas + Keyboard inside 100vh on 1280x720 screens */
 @media (max-height: 760px) {
-  .demo-mode-active #typing-canvas {
+  #typing-canvas {
     padding-top: 0.9rem;
     padding-bottom: 0.9rem;
+  }
+  #mt-char-guide-bar {
+    height: 46px;
+    margin-bottom: 0.375rem;
+  }
+  .mt-guide-tile {
+    min-width: 31px;
+    height: 32px;
+    font-size: 0.94rem;
   }
 }
 
