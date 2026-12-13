@@ -20,7 +20,19 @@
 
 ---
 
-## 2. 2-Layer Partial Thai Cluster Overlay & Top Character-Sequence Guide Bar (Revision 15)
+## 2. Single-Session Scoped Reset Feature (Revision 16)
+
+- **Icons & Admin UI (`js/icons.js`, `admin.html`):**
+  - Added Lucide-style `rotateCcw` inline SVG icon to `js/icons.js`.
+  - Placed `#btn-reset-session` (`"รีเซ็ตห้อง"`, amber-red outline with `rotateCcw` SVG, disabled gracefully when no session is loaded) immediately beside `#btn-refresh-monitor` (`"รีเฟรชตอนนี้"`) inside a non-wrapping group container in the Live Monitor toolbar, plus a `"รีเซ็ตข้อมูล"` action button per row in the Past Sessions table and `#monitor-reset-feedback` confirmation banner.
+  - Built `#reset-session-modal` (`ยืนยันการรีเซ็ตข้อมูลรอบการเล่น`) with `alertTriangle` header badge, explicit non-interference warning subtitle, 2-column Target Session Details Card (PIN + `session_id`, `ครั้งที่`, Thai-formatted date, Mode + code, Stage ID + full title, Duration seconds + minutes, active/closed status, and live exact count of `typing_logs` in the room), mandatory confirmation checkbox (`"ฉันตรวจสอบข้อมูลห้องด้านบนแล้ว และยืนยันที่จะล้างข้อมูลเฉพาะห้องรหัส XXXX เท่านั้น"`), error alert slot, `"ยกเลิก"`, and loading-aware `"ยืนยันรีเซ็ตข้อมูลห้องนี้"` button.
+- **Scoped Database Reset Logic (`js/admin.js`):**
+  - Enforced strict isolation in `confirmResetSession()`: validates non-empty `targetSessionId` and checkbox confirmation, executes `supabase.from('typing_logs').delete().eq('session_id', targetSessionId)` without deleting or altering `public.sessions` or any other `session_id`.
+  - On success, closes `#reset-session-modal`, immediately calls `await loadSessions()` (refreshing Active Hero Card, Past Sessions table, and resetting all Live Monitor student cards to `"รอส่งคะแนน"` / `0 / N คน`), and renders `"รีเซ็ตข้อมูลห้องรหัส [PIN] เรียบร้อยแล้ว — สถานะนักเรียนทั้ง N คนกลับสู่สถานะรอเล่น (ห้องอื่นไม่ได้รับผลกระทบ)"`.
+
+---
+
+## 3. Previous Updates (Revision 15 — 2-Layer Partial Thai Cluster Overlay & Top Character-Sequence Guide Bar)
 
 - **Crisp Partial-Cluster Coloring via 2-Layer `::before` Overlay (`css/style.css`, `js/game.js`):**
   - Replaced ambiguous light-green `#86efac` partial coloring with a zero-nested-span `::before` prefix overlay (`data-typed-prefix` + `.mt-cluster-partial::before` in `#4ade80` over `#64748b` base cluster) so typing `ฝ` in `ฝั` turns `ฝ` emerald green while keeping untyped `ั` unmistakably gray with zero HarfBuzz mark sinking.

@@ -259,18 +259,26 @@
               <p id="monitor-session-label" class="text-xs text-slate-500 mt-0.5 inline-flex items-center gap-1.5">ยังไม่ได้เลือกรอบการเล่น</p>
             </div>
 
-            <div class="flex flex-wrap items-center gap-3">
-              <label class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 cursor-pointer">
+            <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
+              <label class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 cursor-pointer whitespace-nowrap">
                 <input id="monitor-auto-refresh" type="checkbox" checked class="w-4 h-4 rounded text-blue-600" />
                 รีเฟรชอัตโนมัติ (5 วิ)
               </label>
-              <button id="btn-refresh-monitor" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-                <span>รีเฟรชตอนนี้</span>
-              </button>
-              <span id="monitor-last-updated" class="text-[11px] text-slate-400"></span>
+              <div class="inline-flex items-center gap-2 shrink-0">
+                <button id="btn-refresh-monitor" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition whitespace-nowrap">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                  <span>รีเฟรชตอนนี้</span>
+                </button>
+                <button id="btn-reset-session" type="button" disabled title="ยังไม่มีรอบการเล่นให้รีเซ็ต" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-300 font-bold text-xs transition whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-amber-50 disabled:hover:text-rose-700">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                  <span>รีเซ็ตห้อง</span>
+                </button>
+              </div>
+              <span id="monitor-last-updated" class="text-[11px] text-slate-400 whitespace-nowrap"></span>
             </div>
           </div>
+
+          <div id="monitor-reset-feedback" class="hidden text-xs font-bold px-3.5 py-2 rounded-xl"></div>
 
           <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
             <div id="monitor-progress-bar" class="h-full bg-emerald-500 rounded-full transition-all duration-300" style="width: 0%"></div>
@@ -592,6 +600,91 @@
           </button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       MODAL: CONFIRM RESET SINGLE SESSION DATA (SCOPED TYPING_LOGS DELETE)
+       ====================================================================== -->
+  <div id="reset-session-modal" role="dialog" aria-modal="true" aria-labelledby="reset-session-title" class="hidden fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="px-6 py-4 bg-rose-50/70 border-b border-rose-100 flex items-start justify-between gap-3">
+        <div class="flex items-start gap-3">
+          <span class="w-10 h-10 rounded-2xl bg-rose-100 text-rose-700 border border-rose-200 flex items-center justify-center shrink-0">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          </span>
+          <div>
+            <h3 id="reset-session-title" class="text-lg font-extrabold text-rose-900">ยืนยันการรีเซ็ตข้อมูลรอบการเล่น</h3>
+            <p class="text-xs font-semibold text-rose-700 mt-0.5 leading-relaxed">
+              การดำเนินการนี้จะล้างบันทึกคะแนนของนักเรียนทั้งหมดในห้องนี้เท่านั้น (ไม่กระทบห้องรหัสอื่น)
+            </p>
+          </div>
+        </div>
+        <button id="btn-close-reset-session-x" type="button" aria-label="ปิดหน้าต่าง" class="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-white transition shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-4">
+        <!-- 2-Column Target Session Details Summary Box -->
+        <div class="rounded-2xl bg-slate-50 border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div>
+            <div class="text-[11px] font-bold text-slate-500">รหัสห้อง (Session PIN)</div>
+            <div class="mt-1 flex items-center gap-2 flex-wrap">
+              <span id="reset-session-pin" class="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-rose-600 text-white font-mono font-extrabold text-base tracking-widest shadow-2xs">0000</span>
+              <span id="reset-session-id" class="font-mono text-[11px] text-slate-500 break-all">-</span>
+            </div>
+          </div>
+          <div>
+            <div class="text-[11px] font-bold text-slate-500">ครั้งที่ (Session No.)</div>
+            <div id="reset-session-week" class="mt-1 font-extrabold text-slate-900 text-sm">-</div>
+          </div>
+          <div>
+            <div class="text-[11px] font-bold text-slate-500">วันที่ (Date)</div>
+            <div id="reset-session-date" class="mt-1 font-bold text-slate-800">-</div>
+          </div>
+          <div>
+            <div class="text-[11px] font-bold text-slate-500">โหมดการทดสอบ (Mode)</div>
+            <div id="reset-session-mode" class="mt-1 font-bold text-slate-800">-</div>
+          </div>
+          <div class="sm:col-span-2">
+            <div class="text-[11px] font-bold text-slate-500">แบบทดสอบ / ด่านที่ใช้ (Stage / Test Set)</div>
+            <div id="reset-session-stage" class="mt-1 font-bold text-slate-900 leading-snug">-</div>
+          </div>
+          <div>
+            <div class="text-[11px] font-bold text-slate-500">เวลาที่ใช้ (Duration)</div>
+            <div id="reset-session-duration" class="mt-1 font-bold text-slate-800">-</div>
+          </div>
+          <div>
+            <div class="text-[11px] font-bold text-slate-500">สถานะห้อง</div>
+            <div id="reset-session-status" class="mt-1 font-bold text-slate-800">-</div>
+          </div>
+          <div class="sm:col-span-2 pt-2.5 border-t border-slate-200">
+            <div class="text-[11px] font-bold text-slate-500 mb-1">จำนวนข้อมูลนักเรียนที่จะถูกล้าง</div>
+            <div id="reset-session-log-count" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-100 border border-amber-300 text-amber-950 font-extrabold text-xs">
+              กำลังตรวจสอบข้อมูลในห้องนี้...
+            </div>
+          </div>
+        </div>
+
+        <!-- Explicit Confirmation Guard -->
+        <label class="flex items-start gap-2.5 p-3.5 rounded-2xl bg-amber-50/80 border-2 border-amber-200 text-xs font-bold text-slate-800 cursor-pointer select-none hover:border-amber-300 transition">
+          <input id="input-confirm-reset-session" type="checkbox" class="w-4 h-4 mt-0.5 rounded text-rose-600 focus:ring-rose-500 shrink-0" />
+          <span id="reset-session-checkbox-label" class="leading-relaxed">ฉันตรวจสอบข้อมูลห้องด้านบนแล้ว และยืนยันที่จะล้างข้อมูลเฉพาะห้องรหัส 0000 เท่านั้น</span>
+        </label>
+
+        <div id="reset-session-error" class="hidden text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5"></div>
+
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button id="btn-cancel-reset-session" type="button" class="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 font-bold text-sm hover:bg-slate-100 transition">
+            ยกเลิก
+          </button>
+          <button id="btn-confirm-reset-session" type="button" disabled class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm shadow transition disabled:opacity-40 disabled:cursor-not-allowed">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+            <span>ยืนยันรีเซ็ตข้อมูลห้องนี้</span>
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 

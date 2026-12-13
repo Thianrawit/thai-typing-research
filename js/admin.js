@@ -65,6 +65,8 @@ const els = {
   monitorProgressBar: document.getElementById('monitor-progress-bar'),
   monitorAutoRefresh: document.getElementById('monitor-auto-refresh'),
   btnRefreshMonitor: document.getElementById('btn-refresh-monitor'),
+  btnResetSession: document.getElementById('btn-reset-session'),
+  monitorResetFeedback: document.getElementById('monitor-reset-feedback'),
   monitorLastUpdated: document.getElementById('monitor-last-updated'),
   monitorShift1Title: document.getElementById('monitor-shift1-title'),
   monitorShift2Title: document.getElementById('monitor-shift2-title'),
@@ -113,6 +115,24 @@ const els = {
   btnCancelEditSession: document.getElementById('btn-cancel-edit-session'),
   btnSubmitEditSession: document.getElementById('btn-submit-edit-session'),
 
+  // Reset single session modal
+  resetSessionModal: document.getElementById('reset-session-modal'),
+  resetSessionPin: document.getElementById('reset-session-pin'),
+  resetSessionId: document.getElementById('reset-session-id'),
+  resetSessionWeek: document.getElementById('reset-session-week'),
+  resetSessionDate: document.getElementById('reset-session-date'),
+  resetSessionMode: document.getElementById('reset-session-mode'),
+  resetSessionStage: document.getElementById('reset-session-stage'),
+  resetSessionDuration: document.getElementById('reset-session-duration'),
+  resetSessionStatus: document.getElementById('reset-session-status'),
+  resetSessionLogCount: document.getElementById('reset-session-log-count'),
+  inputConfirmResetSession: document.getElementById('input-confirm-reset-session'),
+  resetSessionCheckboxLabel: document.getElementById('reset-session-checkbox-label'),
+  resetSessionError: document.getElementById('reset-session-error'),
+  btnCloseResetSessionX: document.getElementById('btn-close-reset-session-x'),
+  btnCancelResetSession: document.getElementById('btn-cancel-reset-session'),
+  btnConfirmResetSession: document.getElementById('btn-confirm-reset-session'),
+
   // Students manager
   addStudentForm: document.getElementById('add-student-form'),
   inputNewStudentName: document.getElementById('input-new-student-name'),
@@ -146,6 +166,8 @@ const state = {
   pendingDeleteLog: null,
   pendingDeleteSession: null,
   pendingDeleteStudent: null,
+  pendingResetSession: null,
+  resettingSession: false,
   editingSession: null,
   editingSessionLogCount: 0,
 };
@@ -195,6 +217,27 @@ function formatDurationLabel(sec) {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return s === 0 ? `${m} นาที` : `${m} นาที ${s} วิ`;
+}
+
+function formatThaiDateLabel(isoDate) {
+  if (!isoDate || typeof isoDate !== 'string') return '-';
+  const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return isoDate;
+  const localDate = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  try {
+    return new Intl.DateTimeFormat('th-TH', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    }).format(localDate);
+  } catch {
+    return isoDate;
+  }
+}
+
+function formatModeWithCode(mode) {
+  const thai = MODE_LABELS[mode];
+  return thai ? `${thai} (${mode})` : String(mode || '-');
 }
 
 async function copyTextToClipboard(text) {
@@ -369,6 +412,12 @@ function renderLiveMonitor() {
   els.monitorShift2Title.textContent = shift2Meta.title;
 
   const session = state.sessions.find((s) => s.session_id === state.monitoredSessionId);
+  if (els.btnResetSession) {
+    els.btnResetSession.disabled = !session;
+    els.btnResetSession.title = session
+      ? `รีเซ็ตข้อมูลเฉพาะห้องรหัส ${session.session_pin}`
+      : 'ยังไม่มีรอบการเล่นให้รีเซ็ต';
+  }
   if (!session) {
     els.monitorSessionLabel.textContent = 'ยังไม่ได้เลือกรอบการเล่น';
     els.monitorCountText.textContent = `ส่งแล้ว 0 / ${totalStudents} คน`;
@@ -508,6 +557,10 @@ function renderPastSessionsTable() {
             ${icon('pencil', 'w-3.5 h-3.5')}
             <span>แก้ไขรอบ</span>
           </button>
+          <button type="button" data-reset-session="${escapeHtml(s.session_id)}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-50 text-rose-700 hover:bg-rose-600 hover:text-white border border-rose-200 transition">
+            ${icon('rotateCcw', 'w-3.5 h-3.5')}
+            <span>รีเซ็ตข้อมูล</span>
+          </button>
           <button type="button" data-toggle-session="${escapeHtml(s.session_id)}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold ${s.is_active ? 'bg-amber-100 text-amber-800 hover:bg-amber-200' : 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'} transition">
             ${s.is_active ? icon('lock', 'w-3.5 h-3.5') : icon('unlock', 'w-3.5 h-3.5')}
             <span>${s.is_active ? 'ปิดรอบ' : 'เปิดอีกครั้ง'}</span>
@@ -526,6 +579,7 @@ function renderPastSessionsTable() {
     });
 
     tr.querySelector('[data-view-session]').addEventListener('click', async () => {
+      els.monitorResetFeedback?.classList.add('hidden');
       state.monitoredSessionId = s.session_id;
       renderPastSessionsTable();
       await loadMonitorLogs();
@@ -533,6 +587,10 @@ function renderPastSessionsTable() {
 
     tr.querySelector('[data-edit-session]').addEventListener('click', () => {
       openEditSessionModal(s);
+    });
+
+    tr.querySelector('[data-reset-session]').addEventListener('click', () => {
+      openResetSessionModal(s);
     });
 
     tr.querySelector('[data-toggle-session]').addEventListener('click', async () => {
@@ -590,6 +648,7 @@ async function handleCreateSession(e) {
     if (error) throw error;
 
     state.monitoredSessionId = sessionId;
+    els.monitorResetFeedback?.classList.add('hidden');
     showBanner(els.createFeedback, 'success', `เปิดรอบสำเร็จ! PIN: ${pin}`);
     els.inputPin.value = generateRandomPin();
     refreshGeneratedFields();
@@ -691,6 +750,136 @@ async function confirmDeleteSession() {
   } finally {
     els.btnConfirmDeleteSession.disabled = false;
     els.btnConfirmDeleteSession.innerHTML = `${icon('trash2', 'w-4 h-4')}<span>ยืนยันลบรหัสรอบถาวร</span>`;
+  }
+}
+
+// ============================================================================
+// Single-Session Scoped Reset (Clear typing_logs for target session_id ONLY)
+// ============================================================================
+function syncResetConfirmButtonState() {
+  if (!els.btnConfirmResetSession) return;
+  const hasSession = Boolean(
+    state.pendingResetSession &&
+      typeof state.pendingResetSession.session_id === 'string' &&
+      state.pendingResetSession.session_id.trim().length > 0
+  );
+  const confirmed = Boolean(els.inputConfirmResetSession?.checked);
+  els.btnConfirmResetSession.disabled = !hasSession || !confirmed || state.resettingSession;
+}
+
+function closeResetSessionModal() {
+  if (state.resettingSession) return;
+  state.pendingResetSession = null;
+  els.resetSessionModal.classList.add('hidden');
+  els.resetSessionError.classList.add('hidden');
+  els.inputConfirmResetSession.checked = false;
+  syncResetConfirmButtonState();
+}
+
+async function openResetSessionModal(session) {
+  if (!session || typeof session.session_id !== 'string' || !session.session_id.trim()) return;
+
+  state.pendingResetSession = session;
+  state.resettingSession = false;
+
+  const stageMeta = getStageMeta(session.stage_id);
+  const totalStudents = state.students.length;
+  const stageDisplay =
+    stageMeta && stageMeta.title && stageMeta.title !== session.stage_id
+      ? `${session.stage_id} — ${stageMeta.title}`
+      : String(session.stage_id || '-');
+
+  els.resetSessionPin.textContent = session.session_pin || '----';
+  els.resetSessionId.textContent = session.session_id;
+  els.resetSessionWeek.textContent = `ครั้งที่ ${session.week_no ?? 0}`;
+  els.resetSessionDate.textContent = formatThaiDateLabel(session.session_date);
+  els.resetSessionMode.textContent = formatModeWithCode(session.mode);
+  els.resetSessionStage.textContent = stageDisplay;
+  els.resetSessionDuration.textContent = `${session.duration_sec} วินาที (${formatDurationLabel(session.duration_sec)})`;
+  els.resetSessionStatus.innerHTML = session.is_active
+    ? '<span class="inline-flex items-center gap-1 text-emerald-700"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>เปิดใช้งานอยู่ (คงห้องเปิดไว้หลังรีเซ็ต)</span>'
+    : '<span class="inline-flex items-center gap-1 text-slate-600"><span class="w-2 h-2 rounded-full bg-slate-400"></span>ปิดใช้งานอยู่ (คงการตั้งค่าห้องไว้)</span>';
+
+  els.resetSessionCheckboxLabel.textContent = `ฉันตรวจสอบข้อมูลห้องด้านบนแล้ว และยืนยันที่จะล้างข้อมูลเฉพาะห้องรหัส ${session.session_pin} เท่านั้น`;
+  els.inputConfirmResetSession.checked = false;
+  els.resetSessionError.classList.add('hidden');
+  els.resetSessionLogCount.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-100 border border-amber-300 text-amber-950 font-extrabold text-xs';
+  els.resetSessionLogCount.innerHTML = `${icon('loader', 'w-3.5 h-3.5 animate-spin')}<span>กำลังตรวจสอบจำนวนบันทึกคะแนนในห้องนี้...</span>`;
+  syncResetConfirmButtonState();
+
+  els.resetSessionModal.classList.remove('hidden');
+
+  try {
+    const { count, error } = await supabase
+      .from('typing_logs')
+      .select('log_id', { count: 'exact', head: true })
+      .eq('session_id', session.session_id);
+
+    if (error) throw error;
+    if (state.pendingResetSession?.session_id !== session.session_id) return;
+
+    const exactCount = Number(count || 0);
+    els.resetSessionLogCount.className = exactCount > 0
+      ? 'inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-rose-100 border border-rose-300 text-rose-900 font-extrabold text-xs'
+      : 'inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-100 border border-slate-300 text-slate-700 font-bold text-xs';
+    els.resetSessionLogCount.innerHTML = `${icon('alertTriangle', 'w-3.5 h-3.5 shrink-0')}<span>พบข้อมูลบันทึกคะแนนในห้องนี้จำนวน ${exactCount} รายการ (จากทั้งหมด ${totalStudents} คน)</span>`;
+  } catch {
+    if (state.pendingResetSession?.session_id !== session.session_id) return;
+    const fallbackCount =
+      session.session_id === state.monitoredSessionId ? state.monitoredLogs.length : null;
+    els.resetSessionLogCount.textContent =
+      fallbackCount !== null
+        ? `พบข้อมูลบันทึกคะแนนในห้องนี้จำนวน ${fallbackCount} รายการ (จากทั้งหมด ${totalStudents} คน)`
+        : `ไม่สามารถดึงจำนวนรายการล่วงหน้าได้ (จะล้างเฉพาะข้อมูลในห้อง ${session.session_pin} เท่านั้น)`;
+  }
+}
+
+async function confirmResetSession() {
+  const target = state.pendingResetSession;
+  if (!target || typeof target.session_id !== 'string') return;
+
+  const targetSessionId = target.session_id.trim();
+  if (!targetSessionId || !els.inputConfirmResetSession.checked) return;
+
+  state.resettingSession = true;
+  els.resetSessionError.classList.add('hidden');
+  syncResetConfirmButtonState();
+  els.btnConfirmResetSession.innerHTML = `${icon('loader', 'w-4 h-4 animate-spin')}<span>กำลังล้างข้อมูล...</span>`;
+
+  try {
+    // CRITICAL ISOLATION: Scoped delete on typing_logs for targetSessionId ONLY; public.sessions row remains intact
+    const { error } = await supabase
+      .from('typing_logs')
+      .delete()
+      .eq('session_id', targetSessionId);
+
+    if (error) throw error;
+
+    state.resettingSession = false;
+    state.monitoredSessionId = targetSessionId;
+    if (state.pendingDeleteLog?.log?.session_id === targetSessionId) {
+      state.pendingDeleteLog = null;
+      els.deleteModal.classList.add('hidden');
+    }
+
+    closeResetSessionModal();
+    await loadSessions();
+
+    const totalStudents = state.students.length;
+    showBanner(
+      els.monitorResetFeedback,
+      'success',
+      `รีเซ็ตข้อมูลห้องรหัส ${target.session_pin} เรียบร้อยแล้ว — สถานะนักเรียนทั้ง ${totalStudents} คนกลับสู่สถานะรอเล่น (ห้องอื่นไม่ได้รับผลกระทบ)`
+    );
+    els.monitorResetFeedback.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (err) {
+    state.resettingSession = false;
+    els.resetSessionError.textContent = `รีเซ็ตข้อมูลไม่สำเร็จ: ${err?.message || 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้'}`;
+    els.resetSessionError.classList.remove('hidden');
+  } finally {
+    state.resettingSession = false;
+    els.btnConfirmResetSession.innerHTML = `${icon('rotateCcw', 'w-4 h-4')}<span>ยืนยันรีเซ็ตข้อมูลห้องนี้</span>`;
+    syncResetConfirmButtonState();
   }
 }
 
@@ -1298,6 +1487,11 @@ function bindEvents() {
 
   // Monitor actions
   els.btnRefreshMonitor.addEventListener('click', () => loadMonitorLogs());
+  els.btnResetSession?.addEventListener('click', () => {
+    const monitored = state.sessions.find((s) => s.session_id === state.monitoredSessionId);
+    if (!monitored) return;
+    openResetSessionModal(monitored);
+  });
   els.filterPastMode.addEventListener('change', () => renderPastSessionsTable());
 
   // Delete log modal
@@ -1355,8 +1549,20 @@ function bindEvents() {
     if (e.key === 'Escape' && !els.editSessionModal.classList.contains('hidden')) {
       closeEditSessionModal();
     }
+    if (e.key === 'Escape' && !els.resetSessionModal.classList.contains('hidden')) {
+      closeResetSessionModal();
+    }
   });
   els.editSessionForm.addEventListener('submit', handleEditSessionSubmit);
+
+  // Reset single session modal
+  els.btnCloseResetSessionX.addEventListener('click', closeResetSessionModal);
+  els.btnCancelResetSession.addEventListener('click', closeResetSessionModal);
+  els.resetSessionModal.addEventListener('click', (e) => {
+    if (e.target === els.resetSessionModal) closeResetSessionModal();
+  });
+  els.inputConfirmResetSession.addEventListener('change', syncResetConfirmButtonState);
+  els.btnConfirmResetSession.addEventListener('click', confirmResetSession);
 
   // Students manager
   els.addStudentForm.addEventListener('submit', handleAddStudent);
