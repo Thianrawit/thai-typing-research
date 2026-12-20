@@ -37,6 +37,9 @@ const els = {
   inputWeekNo: document.getElementById('input-week-no'),
   inputMode: document.getElementById('input-mode'),
   inputStageId: document.getElementById('input-stage-id'),
+  bossConfigFields: document.getElementById('boss-config-fields'),
+  inputMaxAttempts: document.getElementById('input-max-attempts'),
+  inputBossScale: document.getElementById('input-boss-scale'),
   inputDurationSec: document.getElementById('input-duration-sec'),
   durationPresets: document.querySelectorAll('.duration-preset-btn'),
   inputPin: document.getElementById('input-pin'),
@@ -162,6 +165,8 @@ const state = {
   activeSession: null,
   monitoredSessionId: null,
   monitoredLogs: [],
+  monitoredBossLogs: [],
+  lastSelectedMode: 'PRACTICE',
   pollTimer: null,
   pendingDeleteLog: null,
   pendingDeleteSession: null,
@@ -333,7 +338,7 @@ async function loadStudents() {
 async function loadSessions() {
   const { data, error } = await supabase
     .from('sessions')
-    .select('session_id, session_date, week_no, mode, stage_id, session_pin, duration_sec, is_active')
+    .select('session_id, session_date, week_no, mode, stage_id, session_pin, duration_sec, is_active, max_attempts, boss_difficulty_scale')
     .order('session_date', { ascending: false })
     .order('week_no', { ascending: false })
     .order('session_id', { ascending: false });
@@ -358,6 +363,23 @@ async function loadSessions() {
 async function loadMonitorLogs() {
   if (!state.monitoredSessionId) {
     state.monitoredLogs = [];
+    state.monitoredBossLogs = [];
+    renderLiveMonitor();
+    return;
+  }
+
+  const session = state.sessions.find((s) => s.session_id === state.monitoredSessionId);
+  if (session?.mode === 'BOSS_BATTLE') {
+    const { data, error } = await supabase
+      .from('boss_logs')
+      .select('log_id, created_at, session_id, student_id, student_no, shift_no, attempt_no, duration_actual_sec, target_hp, damage_dealt, bosses_defeated, is_cleared, net_wpm, accuracy_pct, max_combo, device_tag')
+      .eq('session_id', state.monitoredSessionId)
+      .order('attempt_no', { ascending: true });
+
+    if (error) return;
+    state.monitoredLogs = [];
+    state.monitoredBossLogs = data || [];
+    els.monitorLastUpdated.textContent = `อัปเดตล่าสุด ${new Date().toLocaleTimeString('th-TH')}`;
     renderLiveMonitor();
     return;
   }
@@ -368,6 +390,7 @@ async function loadMonitorLogs() {
     .eq('session_id', state.monitoredSessionId);
 
   if (error) return;
+  state.monitoredBossLogs = [];
   state.monitoredLogs = data || [];
   els.monitorLastUpdated.textContent = `อัปเดตล่าสุด ${new Date().toLocaleTimeString('th-TH')}`;
   renderLiveMonitor();
@@ -386,6 +409,10 @@ function renderActiveHero() {
 
   const stageMeta = getStageMeta(active.stage_id);
   const modeLabel = MODE_LABELS[active.mode] || active.mode;
+  const bossMetaExtra =
+    active.mode === 'BOSS_BATTLE'
+      ? `<span>•</span><span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-100 font-bold text-xs">${icon('bossHead', 'w-3.5 h-3.5')}<span>สูงสุด ${escapeHtml(active.max_attempts || 2)} รอบ • ระดับ ${formatNumber(active.boss_difficulty_scale || 1, 2)}x</span></span>`
+      : '';
 
   els.noActiveSession.classList.add('hidden');
   els.activeHero.classList.remove('hidden');
@@ -398,6 +425,7 @@ function renderActiveHero() {
     <span class="inline-flex items-center gap-1">${icon('clock', 'w-3.5 h-3.5')}<span>${escapeHtml(formatDurationLabel(active.duration_sec))}</span></span>
     <span>•</span>
     <span>วันที่ ${escapeHtml(active.session_date)}</span>
+    ${bossMetaExtra}
   `;
   els.heroSessionId.textContent = `Session ID: ${active.session_id}`;
   els.heroPin.textContent = active.session_pin;
@@ -435,6 +463,113 @@ function renderLiveMonitor() {
     ? `<span class="inline-flex items-center gap-1 text-emerald-700 font-bold"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>กำลังเปิด</span>`
     : `<span class="inline-flex items-center gap-1 text-slate-500 font-bold"><span class="w-2 h-2 rounded-full bg-slate-400"></span>ปิดแล้ว</span>`;
   els.monitorSessionLabel.innerHTML = `${statusBadge} <span>• ครั้งที่ ${escapeHtml(session.week_no)} (${escapeHtml(modeLabel)}) • ${escapeHtml(stageMeta.shortTitle)} • PIN: ${escapeHtml(session.session_pin)}</span>`;
+
+  if (session.mode === 'BOSS_BATTLE') {
+    const maxAttempts = Number(session.max_attempts) || 2;
+    const bossByStudent = new Map();
+    for (const log of state.monitoredBossLogs) {
+      if (!bossByStudent.has(log.student_id)) bossByStudent.set(log.student_id, []);
+      bossByStudent.get(log.student_id).push(log);
+    }
+    for (const arr of bossByStudent.values()) {
+      arr.sort((a, b) => Number(a.attempt_no || 0) - Number(b.attempt_no || 0));
+    }
+
+    const totalAttemptsPlayed = state.monitoredBossLogs.length;
+    const totalBossesDefeated = state.monitoredBossLogs.reduce((acc, l) => acc + Number(l.bosses_defeated || 0), 0);
+    const studentsPlayedCount = state.students.filter((st) => (bossByStudent.get(st.student_id)?.length || 0) > 0).length;
+    const expectedTotalAttempts = totalStudents * maxAttempts;
+    const pct = expectedTotalAttempts > 0 ? Math.min(100, Math.round((totalAttemptsPlayed / expectedTotalAttempts) * 100)) : 0;
+
+    els.monitorCountText.textContent = `เล่นแล้ว ${studentsPlayedCount}/${totalStudents} คน (${totalAttemptsPlayed} รอบ) • ตีแตก ${totalBossesDefeated} ตัว`;
+    els.monitorProgressBar.style.width = `${pct}%`;
+
+    const s1Played = shift1Meta.list.filter((s) => (bossByStudent.get(s.student_id)?.length || 0) > 0).length;
+    const s2Played = shift2Meta.list.filter((s) => (bossByStudent.get(s.student_id)?.length || 0) > 0).length;
+    els.monitorShift1Count.textContent = `${s1Played}/${shift1Meta.count}`;
+    els.monitorShift2Count.textContent = `${s2Played}/${shift2Meta.count}`;
+
+    const renderBossCards = (container, list) => {
+      container.innerHTML = '';
+      if (list.length === 0) {
+        container.innerHTML = '<div class="col-span-full text-center py-4 text-xs text-slate-400">ไม่มีนักเรียนในผลัดนี้</div>';
+        return;
+      }
+      for (const student of list) {
+        const attempts = bossByStudent.get(student.student_id) || [];
+        const attemptsCount = attempts.length;
+        const isComplete = attemptsCount >= maxAttempts;
+        const studentDefeated = attempts.reduce((acc, a) => acc + Number(a.bosses_defeated || 0), 0);
+        const latestAttempt = attemptsCount > 0 ? attempts[attemptsCount - 1] : null;
+
+        const iconsStrip = attempts
+          .map((a) => {
+            const tip = a.is_cleared
+              ? `รอบที่ ${a.attempt_no}: ผ่าน (ตีแตก ${a.bosses_defeated} ตัว | ${a.damage_dealt}/${a.target_hp} ตัวอักษร | ${formatNumber(a.net_wpm, 2)} WPM)`
+              : `รอบที่ ${a.attempt_no}: ไม่ผ่าน (${a.damage_dealt}/${a.target_hp} ตัวอักษร | ${formatNumber(a.net_wpm, 2)} WPM)`;
+            return a.is_cleared
+              ? `<span title="${escapeHtml(tip)}" class="inline-flex items-center text-emerald-600">${icon('flagVictory', 'w-4 h-4')}</span>`
+              : `<span title="${escapeHtml(tip)}" class="inline-flex items-center text-rose-500">${icon('bossHead', 'w-4 h-4')}</span>`;
+          })
+          .join('');
+
+        const card = document.createElement('div');
+        if (attemptsCount > 0) {
+          card.className = isComplete
+            ? 'p-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 flex flex-col justify-between gap-2'
+            : 'p-3 rounded-2xl border border-amber-200 bg-amber-50/70 flex flex-col justify-between gap-2';
+
+          const progressBadgeCls = isComplete
+            ? 'bg-emerald-600 text-white'
+            : 'bg-amber-500 text-white';
+
+          card.innerHTML = `
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-start gap-2 min-w-0">
+                <span class="w-7 h-7 rounded-lg ${isComplete ? 'bg-emerald-600' : 'bg-amber-500'} text-white font-extrabold text-xs flex items-center justify-center shrink-0">${escapeHtml(student.student_no)}</span>
+                <div class="min-w-0">
+                  <div class="font-bold text-slate-900 text-sm whitespace-normal break-words leading-snug">
+                    <span>${escapeHtml(student.full_name)}</span>
+                    <span class="inline-flex items-center gap-1 ml-1.5 align-middle">${iconsStrip}</span>
+                  </div>
+                  <div class="text-[11px] font-semibold text-slate-600 inline-flex items-center gap-1.5 mt-0.5">
+                    <span class="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold ${progressBadgeCls}">${attemptsCount}/${maxAttempts}${isComplete ? ' ครบแล้ว' : ''}</span>
+                    <span>${escapeHtml(latestAttempt?.device_tag || '-')}</span>
+                  </div>
+                </div>
+              </div>
+              <button type="button" data-delete-boss-log="${escapeHtml(latestAttempt.log_id)}" class="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 hover:text-white hover:bg-rose-600 border border-rose-200 px-2 py-0.5 rounded-lg transition" title="ลบรอบล่าสุดเพื่อให้เล่นใหม่">
+                ${icon('trash2', 'w-3 h-3')}
+                <span>ลบรอบ ${escapeHtml(latestAttempt.attempt_no)}</span>
+              </button>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 text-xs font-bold">
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white text-indigo-700 border border-indigo-100">${icon('swords', 'w-3 h-3')}<span>ตีแตก ${studentDefeated} ตัว</span></span>
+              <span class="px-2 py-0.5 rounded-md bg-white text-blue-700 border border-blue-100">ล่าสุด ${formatNumber(latestAttempt.net_wpm, 1)} WPM</span>
+              <span class="px-2 py-0.5 rounded-md bg-white text-emerald-700 border border-emerald-100">Acc ${formatNumber(latestAttempt.accuracy_pct, 1)}%</span>
+            </div>
+          `;
+          card.querySelector('[data-delete-boss-log]').addEventListener('click', () => {
+            openDeleteLogModal(student, latestAttempt, true);
+          });
+        } else {
+          card.className = 'p-3 rounded-2xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2';
+          card.innerHTML = `
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-7 h-7 rounded-lg bg-slate-200 text-slate-600 font-bold text-xs flex items-center justify-center shrink-0">${escapeHtml(student.student_no)}</span>
+              <span class="font-semibold text-slate-600 text-sm whitespace-normal break-words leading-snug">${escapeHtml(student.full_name)}</span>
+            </div>
+            <span class="shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600">0/${maxAttempts}</span>
+          `;
+        }
+        container.appendChild(card);
+      }
+    };
+
+    renderBossCards(els.monitorShift1Grid, shift1Meta.list);
+    renderBossCards(els.monitorShift2Grid, shift2Meta.list);
+    return;
+  }
 
   const logByStudent = new Map(state.monitoredLogs.map((l) => [l.student_id, l]));
   const submittedCount = state.students.filter((st) => logByStudent.has(st.student_id)).length;
@@ -521,7 +656,9 @@ function renderPastSessionsTable() {
         ? 'bg-purple-100 text-purple-700'
         : s.mode === 'POSTTEST'
           ? 'bg-rose-100 text-rose-700'
-          : 'bg-sky-100 text-sky-700';
+          : s.mode === 'BOSS_BATTLE'
+            ? 'bg-amber-100 text-amber-800'
+            : 'bg-sky-100 text-sky-700';
 
     const copyBtnIdleHtml = `${icon('copy', 'w-3.5 h-3.5')}<span>คัดลอกรหัส</span>`;
 
@@ -634,6 +771,10 @@ async function handleCreateSession(e) {
       await supabase.from('sessions').update({ is_active: false }).eq('is_active', true);
     }
 
+    const isBossMode = mode === 'BOSS_BATTLE';
+    const maxAttempts = isBossMode ? Math.max(1, Math.min(3, Number(els.inputMaxAttempts?.value || 2))) : 1;
+    const bossDifficultyScale = isBossMode ? (Number(els.inputBossScale?.value) || 1.0) : 1.0;
+
     const { error } = await supabase.from('sessions').insert({
       session_id: sessionId,
       session_date: getLocalDateISO(),
@@ -643,6 +784,8 @@ async function handleCreateSession(e) {
       session_pin: pin,
       duration_sec: durationSec,
       is_active: true,
+      max_attempts: maxAttempts,
+      boss_difficulty_scale: bossDifficultyScale,
     });
 
     if (error) throw error;
@@ -679,24 +822,31 @@ async function toggleSessionActive(session) {
   await loadSessions();
 }
 
-function openDeleteLogModal(student, log) {
-  state.pendingDeleteLog = { student, log };
-  els.deleteDesc.innerHTML = `
-    ต้องการลบคะแนนของ <strong>เลขที่ ${escapeHtml(student.student_no)} — ${escapeHtml(student.full_name)}</strong>
-    (${formatNumber(log.net_wpm, 2)} WPM, ความแม่นยำ ${formatNumber(log.accuracy_pct, 2)}%) ใช่หรือไม่?<br/>
-    <span class="text-xs text-slate-500 mt-1 inline-block">หลังจากลบแล้ว นักเรียนจะสามารถเลือกชื่อตนเองเพื่อสอบใหม่ในรอบนี้ได้ทันที</span>
-  `;
+function openDeleteLogModal(student, log, isBoss = false) {
+  state.pendingDeleteLog = { student, log, isBoss };
+  els.deleteDesc.innerHTML = isBoss
+    ? `
+      ต้องการลบผลตีบอสรอบที่ <strong>${escapeHtml(log.attempt_no)}</strong> ของ <strong>เลขที่ ${escapeHtml(student.student_no)} — ${escapeHtml(student.full_name)}</strong>
+      (ตีแตก ${escapeHtml(log.bosses_defeated || 0)} ตัว, ${formatNumber(log.net_wpm, 2)} WPM) ใช่หรือไม่?<br/>
+      <span class="text-xs text-slate-500 mt-1 inline-block">หลังจากลบแล้ว นักเรียนจะสามารถเล่นรอบตีบอสใหม่ได้ทันที</span>
+    `
+    : `
+      ต้องการลบคะแนนของ <strong>เลขที่ ${escapeHtml(student.student_no)} — ${escapeHtml(student.full_name)}</strong>
+      (${formatNumber(log.net_wpm, 2)} WPM, ความแม่นยำ ${formatNumber(log.accuracy_pct, 2)}%) ใช่หรือไม่?<br/>
+      <span class="text-xs text-slate-500 mt-1 inline-block">หลังจากลบแล้ว นักเรียนจะสามารถเลือกชื่อตนเองเพื่อสอบใหม่ในรอบนี้ได้ทันที</span>
+    `;
   els.deleteModal.classList.remove('hidden');
 }
 
 async function confirmDeleteLog() {
   if (!state.pendingDeleteLog) return;
-  const { log } = state.pendingDeleteLog;
+  const { log, isBoss } = state.pendingDeleteLog;
   els.btnConfirmDelete.disabled = true;
   els.btnConfirmDelete.innerHTML = `${icon('loader', 'w-4 h-4 animate-spin')}<span>กำลังลบ...</span>`;
 
   try {
-    const { error } = await supabase.from('typing_logs').delete().eq('log_id', log.log_id);
+    const tableName = isBoss ? 'boss_logs' : 'typing_logs';
+    const { error } = await supabase.from(tableName).delete().eq('log_id', log.log_id);
     if (error) throw error;
     els.deleteModal.classList.add('hidden');
     state.pendingDeleteLog = null;
@@ -810,8 +960,9 @@ async function openResetSessionModal(session) {
   els.resetSessionModal.classList.remove('hidden');
 
   try {
+    const logTable = session.mode === 'BOSS_BATTLE' ? 'boss_logs' : 'typing_logs';
     const { count, error } = await supabase
-      .from('typing_logs')
+      .from(logTable)
       .select('log_id', { count: 'exact', head: true })
       .eq('session_id', session.session_id);
 
@@ -826,7 +977,9 @@ async function openResetSessionModal(session) {
   } catch {
     if (state.pendingResetSession?.session_id !== session.session_id) return;
     const fallbackCount =
-      session.session_id === state.monitoredSessionId ? state.monitoredLogs.length : null;
+      session.session_id === state.monitoredSessionId
+        ? (session.mode === 'BOSS_BATTLE' ? state.monitoredBossLogs.length : state.monitoredLogs.length)
+        : null;
     els.resetSessionLogCount.textContent =
       fallbackCount !== null
         ? `พบข้อมูลบันทึกคะแนนในห้องนี้จำนวน ${fallbackCount} รายการ (จากทั้งหมด ${totalStudents} คน)`
@@ -847,9 +1000,10 @@ async function confirmResetSession() {
   els.btnConfirmResetSession.innerHTML = `${icon('loader', 'w-4 h-4 animate-spin')}<span>กำลังล้างข้อมูล...</span>`;
 
   try {
-    // CRITICAL ISOLATION: Scoped delete on typing_logs for targetSessionId ONLY; public.sessions row remains intact
+    // CRITICAL ISOLATION: Scoped delete on target session's log table ONLY; public.sessions row remains intact
+    const logTable = target.mode === 'BOSS_BATTLE' ? 'boss_logs' : 'typing_logs';
     const { error } = await supabase
-      .from('typing_logs')
+      .from(logTable)
       .delete()
       .eq('session_id', targetSessionId);
 
@@ -930,8 +1084,9 @@ async function openEditSessionModal(session) {
   els.editSessionModal.classList.remove('hidden');
 
   try {
+    const logTable = session.mode === 'BOSS_BATTLE' ? 'boss_logs' : 'typing_logs';
     const { count, error } = await supabase
-      .from('typing_logs')
+      .from(logTable)
       .select('log_id', { count: 'exact', head: true })
       .eq('session_id', session.session_id);
 
@@ -1428,6 +1583,9 @@ function bindEvents() {
 
   els.inputMode.addEventListener('change', () => {
     const mode = els.inputMode.value;
+    const isBoss = mode === 'BOSS_BATTLE';
+    els.bossConfigFields?.classList.toggle('hidden', !isBoss);
+
     if (mode === 'PRETEST') {
       els.inputStageId.value = 'PRETEST_A';
     } else if (mode === 'POSTTEST') {
@@ -1435,6 +1593,15 @@ function bindEvents() {
     } else if (!els.inputStageId.value.startsWith('STAGE_')) {
       els.inputStageId.value = 'STAGE_1';
     }
+
+    if (isBoss) {
+      els.inputDurationSec.value = '60';
+      syncDurationPresetHighlight(60);
+    } else if (state.lastSelectedMode === 'BOSS_BATTLE' && Number(els.inputDurationSec.value) === 60) {
+      els.inputDurationSec.value = '300';
+      syncDurationPresetHighlight(300);
+    }
+    state.lastSelectedMode = mode;
     refreshGeneratedFields();
   });
 

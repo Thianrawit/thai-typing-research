@@ -16,11 +16,119 @@
 | 10 | `index.html` | Student interface (PIN entry + PC Tag modal, 2-shift full-width Roster + Confirmation modal, 100vh zero-scroll Gameplay screen, Summary & 15s Auto-Logout) — 100% inline SVG icons |
 | 11 | `admin.html` | Teacher Control Panel UI (Login, Session Control & Live Monitor tab, Student Roster Manager tab, Delete Log & Delete Session confirmation modals) — 100% inline SVG icons |
 | 12 | `dashboard.html` | Research Analytics & Export UI (Login, sticky Filter bar, KPI grid, 4 Chart.js cards, Sortable table & CSV export buttons) — 100% inline SVG icons |
-| 13 | `ReviewIDE.MD` | Architecture summary, verification report, and changelog |
+| 13 | `js/boss-sprites.js` | Hybrid Retro Pixel Art SVG Monster Engine: 15 2-frame animated bosses (#1–#12 28×24 ASCII matrices + #13–#15 high-res 48×44/44×44 procedural `PixelCanvas` sprites), automatic safe-padded `viewBox`, cached run-length merged `<rect>` output |
+| 14 | `ReviewIDE.MD` | Architecture summary, verification report, and changelog |
 
 ---
 
-## 2. Single-Session Scoped Reset Feature (Revision 16)
+## 2. Global Boss Clipping Fix & High-Res `PixelCanvas` Bosses #13–#15 (Revision 23)
+
+- **Global Head / Horn / Foot Clipping Fix (`js/boss-sprites.js`, `css/style.css`, `index.html`, `js/game.js`):**
+  - Updated `renderPixelBossSvg()` to apply automatic internal safe padding to every boss SVG (`viewBox="-2 -3 (w+4) (h+5)"`, `preserveAspectRatio="xMidYMid meet"`, `overflow="visible"`, `shape-rendering="crispEdges"`) with SVG memoization (`BOSS_SVG_CACHE`) so zero pixels clip across all 15 bosses (#1–#15) during idle bobbing or attack lunges.
+  - Changed the Left Bento Boss Arena stage container (`.boss-stage`) to `overflow-visible pt-3 pb-2 my-0.5` (keeping `overflow-hidden` strictly on `#boss-vfx-layer`), switched `.pixel-boss-svg` to aspect-preserving `width: auto; height: 100%; max-height: 184px` (`162px` when `.boss-has-cane-meter` is active; `148px` / `128px` on `max-height: 760px`), and refined `@keyframes bossIdleBob` to `0` → `-4px` so `100vh` fits cleanly on `1280x720`–`1920x1080` with zero top clipping.
+- **Procedural `PixelCanvas` Engine & Rebuilt Bosses #13–#15 (`js/boss-sprites.js`):**
+  - Added lightweight `createPixelCanvas(w, h)` supporting `px`, `rect`, integer Bresenham `line`, `ellipse`, `circleRing`, `mirrorH`, background-skipping `autoOutline`, and run-length merged `toSvgRects()`.
+  - **Boss #13 `creator_god` (`48×44` — เทพผู้สร้าง):** 4-winged golden seraphim goddess with warm golden aura & drifting feathers, halo cleanly inside `y=4..6`, white-and-lavender flowing dress with gold armor trim, and connected diagonal glowing golden celestial sword.
+  - **Boss #14 `demon_lord` (`48×44` — จอมมารซาตาน):** Luminous cyan-blue concentric arcane magic circle + 2 lower rune rings behind 4 jagged obsidian demon wings, multi-branched fiery antler horns (`y=2..12`), obsidian-magma torso with radiant star-core, curling crimson devil tails, and molten lava-fire shins/feet.
+  - **Boss #15 `kru_pae` (`44×44` — ครูเป้, Secret Final Boss):** Completely rebuilt with 100% connected anatomy — round friendly-stern face with rosy cheeks, crisp black Two-Block haircut with layered front bangs & tapered shaved sides, authentic Thai khaki civil-servant uniform (dark epaulettes with gold bars, buttoned pockets, gold name-tag, dark leather belt + silver buckle, darker khaki trousers, black shoes), left arm resting solidly on hip, and right arm bending smoothly into a closed fist visibly gripping the diagonal rattan cane (`ไม้เรียว`). All existing Cane-Whack mechanics (`ERROR_5`, `WRONG_LANG`, 5-pip gauge, `playCaneWhack()`) preserved 100%.
+- **Verification:** `node --check` passed; automated geometry audit confirmed safe padded `viewBox` on all 15 bosses, zero edge clipping on #13–#15 (`y=1..42` inside `44`), BFS 8-neighbor single connected component on `kru_pae` frames 0 & 1 (zero detached pixels), and zero emojis (`ERRORS: NONE`).
+
+---
+
+## 3. Previous Updates (Revision 22 — 15-Monster Pixel Roster & Secret Boss "ครูเป้" Cane-Whack Mechanic)
+
+- **6 New 28×24 2-Frame Pixel SVG Monsters (`js/boss-sprites.js`, `css/style.css`):**
+  - Expanded `BOSS_ROSTER` from 9 to **15 bosses** (preserving #1–#9 untouched), adding #10 `tung_sahur` (`ทุงทุงทุงซาฮัว`), #11 `tralalero` (`ทาราเรโรทาราร่า` in chunky blue-and-white sneakers), #12 `hydra_derp` (`มังกรสามหัว` with fierce left/center heads + goofy cross-eyed pink-tongue right head), #13 `creator_god` (`เทพผู้สร้าง` with golden halo, full-span seraphim wings & `.boss-aura-celestial` spotlight), #14 `demon_lord` (`จอมมารซาตาน` with crimson horns, billowing cape, flaming trident & `.boss-aura-hellfire` glow), and Secret Final Boss #15 `kru_pae` (`ครูเป้`, `isSecretBoss: true`, chubby Thai teacher with black Two-Block haircut + bangs, khaki civil-servant uniform with gold epaulettes & belt buckle, rattan cane, and VIP `.boss-aura-secret` gold frame + `"บอสลับตัวสุดท้าย"` badge).
+  - `getBossByGlobalIndex()` dynamically wraps across all 15 bosses (#1 → #15, rolling to Tier 2 `★2` at #16).
+- **Exclusive "ครูเป้" Cane-Whack VFX & Whip-Crack Audio (`js/sound.js`, `css/style.css`, `index.html`, `js/game.js`):**
+  - Added pure Web Audio `soundEngine.playCaneWhack()` (bandpass noise whip-swoosh + crisp highpass slap crack + pitch-drop thwack, respecting Mute toggle).
+  - Added compact 5-pip `#kru-pae-cane-meter` (`"ไม้เรียวครูเป้:"`) inside the Left Bento Card (visible ONLY when facing `kru_pae`): triggers `triggerKruPaeWhack('ERROR_5')` (`"เพียะ! พิมพ์ผิดครบ 5 ตัว!"`) every 5 wrong Thai keystrokes and `triggerKruPaeWhack('WRONG_LANG')` (`"เพียะ! ลืมเปลี่ยนภาษา!"`) instantaneously on Latin keystroke Language Guard warnings (preserving zero accuracy/combo penalty on Language Guard).
+  - Non-blocking `pointer-events-none` VFX sequence (~550ms inside Left Bento Card): `.kru-pae-whack-lunge` sprite lunge, `.boss-card-whack-shake` recoil flash, inline SVG Rattan Cane Slash Arc + Comic Impact Starburst, comic Thai callout badge, and `playCaneWhack()`.
+- **Demo Mode (`?demo=1`):** Cycle button automatically renders `"บอสถัดไป (X/15)"` allowing 1-click preview of all 15 bosses and live Cane-Whack demos on the LED touchscreen.
+- **Verification:** `node --check` passed (`SYNTAX_OK`); ESM validation confirmed all 15 monsters × 2 frames × 24 rows × 28 cols (720 rows exact), valid palettes, #15 `isSecretBoss`, #16 Tier 2 rollover, `playCaneWhack`, both whack triggers, zero missing DOM IDs, and zero emojis (`ERRORS: NONE`).
+
+---
+
+## 3. Previous Updates (Revision 21 — Option B Round 2+ Boss Carryover HP Fix & Stale-Roster Prevention)
+
+- **Multi-Round Consecutive Rematch Carryover (`js/config.js`):**
+  - Updated `computeBossTargetHp(student, session)` to check `prevCleared = Boolean(prev.is_cleared) || Number(prev.bosses_defeated) >= 1`, sum `damage_dealt` across consecutive trailing failed attempts (supporting 2-round and 3-round rematches cleanly without crossing prior cleared rounds), compute `startingHp = Math.max(1, targetHp - cumulativeFailedDmg)`, and return `{ targetHp, startingHp, initialBossHp, isRematch, isCarryoverHp: startingHp < targetHp, isAdaptiveScale, attemptNumber }`.
+- **Monotonic Peak Damage & Exact Wave 1 Crossing (`js/game.js`):**
+  - Stored `state.bossTargetHp`, `state.bossStartingHp`, `state.bossIsCarryoverHp`, and monotonic `state.bossPeakDamage = Math.max(state.bossPeakDamage, correctChars + bonusUltimateDamage)` so Backspace never heals the boss.
+  - Rendered HP bar immediately before the first keystroke at `HP: startingHp / targetHp` with `(startingHp / targetHp) * 100%` bar width and `"รอบแก้มือ • ต่อเลือดเดิม"` when `isCarryoverHp === true`, crossing Wave 1 defeat at the exact instant `bossPeakDamage >= bossStartingHp` and spawning the next monster at full `targetHp / targetHp`.
+- **Submission & Post-Round Roster Synchronization (`js/game.js`):**
+  - Submitted `p_target_hp: bossTargetHp`, `p_damage_dealt: bossPeakDamage` (including ultimate bonus damage), `p_bosses_defeated`, and `p_is_cleared` while keeping `p_net_wpm`/`p_accuracy_pct` strictly from `correctChars`.
+  - Tracked in-flight submission in `state.pendingSubmitPromise`, applied `applyOptimisticBossAttempt(payload, result.attemptNo)` immediately on `submit_boss_log` success, and awaited `state.pendingSubmitPromise` before calling `verify_session_and_get_roster(state.pin)` in `returnToRosterAndRefresh()` (with confirmed-attempt merge safeguard) so Round 2 never reads stale Round 1 data.
+- **Verification:** `node --check` passed; unit tests verified 2-round `20/73` carryover, 3-round consecutive failure summation, cleared-then-failed boundary, Wave 1 exact crossing, monotonic peak damage, and post-round sync (`ERRORS: NONE`).
+
+---
+
+## 3. Previous Updates (Revision 20 — 10-Combo Auto-Cast Ultimate Skill & Approach B Checkpoint HP Carryover)
+
+- **Approach B Checkpoint HP Carryover (`js/config.js`, `js/game.js`):**
+  - Updated `computeBossTargetHp(student, session)` to return `{ targetHp, initialBossHp, isRematch, isAdaptiveScale, attemptNumber }`: Round 2+ Rematch (`prev.is_cleared === false`) retains `targetHp` and starts at exact remaining HP `initialBossHp = Math.max(1, targetHp - prev.damage_dealt)` with badge `"รอบแก้มือ • ต่อเลือดเดิม"`; Round 2+ Escalation (`prev.is_cleared === true`) starts on the next cumulative boss with a fresh full `+8%` scaled `initialBossHp = targetHp`; Round 1 uses baseline `initialBossHp = targetHp`.
+  - Added pure `computeBossBattleProgress(totalBossDamage, initialBossHp, targetHp)` handling both pre-clear checkpoint HP (`initialBossHp - totalBossDamage`) and multi-wave overflow (`1 + Math.floor((totalBossDamage - initialBossHp) / targetHp)`).
+- **10-Combo Auto-Cast Ultimate Skill (`js/icons.js`, `js/sound.js`, `css/style.css`, `index.html`, `js/game.js`):**
+  - Added `zap` SVG icon in `js/icons.js` and `playUltimateSkill()` Web Audio retro power-chime + impact burst in `js/sound.js`.
+  - Added compact 10-segment `#boss-ult-bar-wrap` (`"ท่าไม้ตาย (10 คอมโบ)"`, `0/10`..`9/10`, cyan → amber → gold fill, rose flash on combo break) directly above the Boss HP Bar inside the Left Bento Card while preserving `100vh` zero-scroll fit on `1280x720`–`1920x1080`.
+  - Every correct Thai char increments `ultimateCharge` (`BOSS_BATTLE` & Demo Bento Boss only); hitting `10` auto-casts immediately (`bonusUltimateDamage += 5`, `ultimatesTriggered++`, resets charge to `0`) with golden/cyan SVG Lightning Strike VFX, `@keyframes bossUltimateShake` arena recoil + golden glow, `"ท่าไม้ตาย! -5"` callout, and `playUltimateSkill()`. Wrong Thai char resets `ultimateCharge = 0`; `Backspace`, `Spacebar`, and English `Language Guard` never reset charge (deleting an already-correct char steps charge back by 1 to prevent Backspace farming).
+  - **Strict Stat Isolation:** `totalBossDamage = correctChars + bonusUltimateDamage` applies strictly to Boss HP reduction, `roundBossesDefeated`, and `p_damage_dealt`; `net_wpm` and `accuracy_pct` remain 100% derived from real `correctChars` and `totalKeystrokes` only. Added `ท่าไม้ตาย: X ครั้ง (+Y DMG)` pill on Screen 4 Boss Summary.
+- **Verification:** `node --check` passed (`SYNTAX_OK`); automated tests verified Approach B Round 1 / Rematch Checkpoint / floor-1 / Escalation / multi-wave overkill math, strict WPM/Accuracy isolation from `bonusUltimateDamage`, zero missing DOM IDs/icons, zero emojis, and zero changes to `PRETEST`/`PRACTICE`/`POSTTEST` (`ERRORS: NONE`).
+
+---
+
+## 3. Previous Updates (Revision 19 — High-Detail 28×24 2-Frame Pixel SVG Monsters & Cumulative Boss Carryover)
+
+- **28×24 2-Frame Pixel SVG Monster Engine (`js/boss-sprites.js`, `css/style.css`):**
+  - Refactored `BOSS_ROSTER` from 16×16 to **high-detail 28×24 pixel art matrices** (`viewBox="0 0 28 24"`, `shape-rendering="crispEdges"`) with 8–10 colors per monster (dark pixel outline `#181425`/`#1f1829`, deep shadow, primary fill, bright highlight, crisp white glints, and glowing eyes/weapon/fire details) and **2 distinct animation frames (`frames: [frame0, frame1]`)** across all 9 monsters (`slime`, `bat`, `spider`, `goblin`, `skeleton`, `zombie`, `kraken`, `orc`, `dragon`).
+  - Merged consecutive identical horizontal pixels into single `<rect>` runs per frame and animated `<g class="pixel-boss-frame-0">` / `<g class="pixel-boss-frame-1">` via zero-JS pure CSS `steps(1)` keyframes (`900ms`, ~450ms per frame) at locked 60 FPS.
+  - Scaled sprite stage to `224×192` (responsive `180×154` on `<=760px` screens inside `100vh`) with a dark elliptical `.boss-ground-shadow` beneath the monster and `.boss-tier-gold` golden aura glow for Tier 2+.
+- **Cumulative Boss Carryover Progression (`js/boss-sprites.js`, `js/game.js`, `index.html`):**
+  - Added `getBossByGlobalIndex(globalIndex)` computing `bossIndex`, `tier = Math.floor(globalIndex / 9) + 1`, and 1-based `bossNumber = globalIndex + 1`.
+  - Computed `previousTotalDefeated = Math.max(Number(student.total_bosses_defeated) || 0, sessionPrevDefeated)` on round start while keeping `roundBossesDefeated` strictly scoped to the current 1-minute attempt so active monster = `getBossByGlobalIndex(previousTotalDefeated + roundBossesDefeated)` and `submit_boss_log` submits ONLY `roundBossesDefeated` (zero double-counting).
+  - Updated Left Bento Card & Top HUD to show `ตัวที่ N` (plus inline `starFilled` SVG golden Tier 2+ badge & aura), `รอบนี้แตก: X ตัว`, and `สะสมทั้งหมด: Y ตัว`; updated Screen 2 Boss Roster to display a compact `ถึงตัวที่ N` badge whenever `cumulativeDefeated > 0`; added `"บอสถัดไป (1/9)"` button (`#demo-next-boss-btn`) in Demo Mode (`?demo=1`) to preview all 9 animated 28×24 monsters on the LED board in 1 click.
+- **Verification:** `node --check` passed; automated validation confirmed all 9 monsters × 2 frames × 24 rows × 28 cols (432 rows exact), 100% valid palettes, distinct frames, `viewBox="0 0 28 24"` + `crispEdges`, Tier 1–3 rollover, zero missing DOM IDs/icons, zero emojis, and strict single-round `submit_boss_log` payload (`ERRORS: NONE`).
+
+---
+
+## 3. Previous Updates (Revision 18 — Bento Pixel Boss Arena, 9 RPG Pixel Monsters & Combat VFX)
+
+- **16-Bit Pixel Art SVG Monster Engine (`js/boss-sprites.js`, `js/icons.js`, `js/sound.js`):**
+  - Created `js/boss-sprites.js` exporting `BOSS_ROSTER` (9 authentic 16×16 multi-shade RPG pixel monsters: `slime` สไลม์มรกต, `bat` ค้างคาวรัตติกาล, `spider` แมงมุมตาแดง, `goblin` ก็อบลินป่าทมิฬ, `skeleton` นักรบโครงกระดูก, `zombie` ซอมบี้คลั่ง, `kraken` หมึกยักษ์สามตา, `orc` ขุนพลออร์คเกราะเหล็ก, `dragon` มังกรเพลิงแดง), `getBossForStageAndWave(stageId, waveIndex)` (`STAGE_1`–`STAGE_8` → `0..7`, `STAGE_9`/`STAGE_10` → `8`, wrapping modulo 9 on wave clears), and horizontal run-length optimized `renderPixelBossSvg(bossId, sizePx)` (`shape-rendering="crispEdges"`, zero external images).
+  - Added `shield` SVG to `js/icons.js` and `playNewRecord()` to `js/sound.js` (used on `PRACTICE` New Personal Best); refined `computeBossTargetHp()` unmatched-rematch fallback to `35` in `js/config.js`.
+- **Dedicated 12-Column Bento Grid Boss Screen (`index.html`, `css/style.css`, `js/game.js`):**
+  - When `session.mode === 'BOSS_BATTLE'`, Screen 3 transitions into `.bento-boss-screen` fitting cleanly inside `100vh` (`1280x720`–`1920x1080`, zero vertical scroll): Top HUD Bento (`รอบ X/Y` + live `ตีแตก: N ตัว`), Left `col-span-4` Dark RPG Boss Bento Card (`#boss-bento-card` with pixel-grid radial backdrop, `WAVE N`, monster name, adaptive tag `"รอบแก้มือ"`/`"ท้าทายรอบ 2"`, animated Pixel SVG monster with `@keyframes bossIdleBob`, `#boss-vfx-layer`, and glowing emerald→amber→rose segmented retro HP bar), Right `col-span-8` Typing Bento Card (preserving exact `SINGLE_WORD` / `MULTI_WORD` engines, `Noto Sans Thai` single-node clusters, `::before` partial prefix overlay, and adaptive 11-tile `#mt-char-guide-bar` window), and Bottom full-width Virtual Keyboard Bento Card.
+  - Wired real-time 60 FPS hardware-accelerated Combat VFX (capped to 8 concurrent nodes): hit recoil (`@keyframes bossHitShake`) + diagonal SVG slash arc + floating `-1` / `-1 CRIT!` (`combo >= 5`) on correct keystroke; golden cross-slash + pixel sparks + `"COMBO!"` on word completion; translucent rose/purple `shield` SVG + `"BLOCK"` on wrong keystroke; pixel burst (`@keyframes bossDefeatBurst`) + `"KO! +1 ตัว"` + `playBossDefeat()` + instant next monster spawn on wave clear.
+  - Updated Screen 2 Boss roster pills to `0/2 รอบ` / `1/2 รอบ` / `ครบ 2/2` and Demo Bar toggle to `"โหมดปกติ"` / `"โหมดตีบอส (Bento)"`; aligned `dashboard.html` Boss KPI & column headers (`จำนวนห้องบอส / รอบที่เล่นทั้งหมด`, `ชื่อ-นามสกุล และผลตีบอส`).
+  - Strictly preserved full-width original layout in `PRETEST`, `PRACTICE`, and `POSTTEST` (hiding `#boss-bento-card` completely) and 100% database isolation (`submit_boss_log` + `boss_pending_logs` only).
+- **Verification:** `node --check` passed on all 10 JS modules (`SYNTAX_OK`); ESM tests verified all 9 monster 16×16 grids/palettes/crispEdges SVGs/stage-wave wrapping, `computeBossTargetHp()`, zero missing DOM IDs/icons, zero emojis, strict research isolation, and `.github/workflows/keep-alive.yml` untouched (`ERRORS: NONE`).
+
+---
+
+## 3. Previous Updates (Revision 17 — Boss Battle Infrastructure, Practice Personal Best & Dashboard Boss Summary)
+
+- **Inline SVG Icons & Audio Feedback (`js/icons.js`, `js/sound.js`):**
+  - Added crisp Lucide-style inline SVGs (zero emojis): `flagVictory` (emerald victory flag = ตีบอสผ่าน), `bossHead` (stylized horned cyber-monster head = ตีบอสไม่ผ่าน / Boss Arena avatar), `swords`, `trophy`, and `sparkles`.
+  - Added pure Web Audio API chimes in `js/sound.js`: `playBossDefeat()` (wave-clear burst fanfare) and `playPersonalBest()` (New Personal Best celebration chime).
+- **Adaptive Stage Multipliers & Boss HP Formula (`js/config.js`):**
+  - Added `BOSS_BATTLE: 'โหมดตีบอส'` to `MODE_LABELS`, exported `BOSS_STAGE_FACTORS` (`STAGE_1: 1.35` down to `STAGE_6: 0.75` and `STAGE_8`–`STAGE_10: 0.95`), and exported `computeBossTargetHp(student, session)` supporting Round 1 baseline (`pretest_net_wpm || last_net_wpm || 6.0` × 5 × `durMin` × `stageFactor` × `boss_difficulty_scale`, floored at `25` HP) plus Adaptive Round 2 logic (Rematch same `targetHp` when previous attempt uncleared; `Math.max(25, Math.round(Math.max(damage_dealt, target_hp) * 1.08))` when cleared).
+- **Admin Panel Upgrade (`admin.html`, `js/admin.js`):**
+  - Added `BOSS_BATTLE` (`"โหมดตีบอส (วอร์มอัป 1 นาที × 2 รอบ)"`) to Create Session, Edit Session, and Past Sessions filter dropdowns, plus a `60s (1 นาที)` duration preset button and conditional `#boss-config-fields` (`max_attempts` 1–3 default `2`, `boss_difficulty_scale` `0.85x`/`1.00x`/`1.15x`) persisted on `sessions` insert (`1` / `1.00` for non-Boss modes).
+  - Upgraded Live Monitor, Single-Log Delete, Edit Session notice, and Single-Session Scoped Reset to target `boss_logs` automatically for `BOSS_BATTLE` sessions (showing `0/2`–`2/2` progress, inline emerald `flagVictory` / rose `bossHead` attempt icons with tooltips, and total `bosses_defeated`) while keeping `PRETEST`/`PRACTICE`/`POSTTEST` on `typing_logs` 100% untouched.
+- **Student Boss Arena, Practice Self-Race / Personal Best & Demo Toggle (`index.html`, `css/style.css`, `js/game.js`):**
+  - **Screen 2 Roster:** For `BOSS_BATTLE`, renders inline `flagVictory`/`bossHead` icons next to each student's name + attempt badge (`0/2`, `1/2`, `ครบ 2/2`), disabling cards only when `attempts_used >= max_attempts`.
+  - **Screen 3 Boss Arena (`#boss-arena-strip`):** Mounted a compact 60 FPS cyber-boss strip above the untouched Dual-Engine canvas & virtual keyboard (with `max-height: 760px` rules preserving zero-scroll `100vh` fit on `1280x720`–`1920x1080`): wave-tinted animated `bossHead` SVG (idle float, hit shake/flash, defeat burst), Boss HP bar, adaptive/rematch badges, live wave counter (`bossesDefeated = Math.floor(correctChars / targetHp)` using cheat-proof `correctChars`), seamless endless wave spawning until timer end, and boss shield pulse on wrong keystrokes.
+  - **Isolated Boss Submission:** Submits strictly via verified 13-param `supabase.rpc('submit_boss_log', ...)` backed by separate `localStorage` queue `boss_pending_logs` (flushed alongside `thai_typing_pending_logs` on startup); NEVER calls `submit_typing_log` in `BOSS_BATTLE`. Screen 4 displays large `flagVictory` (`"พิชิตบอสสำเร็จ! ตีแตก X ตัว"`) or `bossHead` (`"ยังไม่ผ่าน — ขาดอีก Y ตัวอักษร รอบหน้าลองแก้มือใหม่!"`) plus attempt progress.
+  - **Practice Personal Best & Self-Race (Strict Integrity Lock):** Strictly hidden in `PRETEST`/`POSTTEST`/`BOSS_BATTLE`; in `PRACTICE`, displays `#practice-self-race-bar` on Screen 3 when `last_net_wpm != null` (turning emerald `"นำสถิติเดิม!"` on overtake) and `#summary-practice-compare` on Screen 4 with signed WPM/Accuracy deltas plus emerald/gold `"สถิติใหม่ของตัวเอง! (New Personal Best)"` badge + chime when beating `best_net_wpm`.
+  - **Touch Demo Mode (`?demo=1`):** Added `#demo-boss-toggle-btn` in `#demo-control-bar` to preview Boss Battle overlay and Screen 4 Boss Summary on any stage with zero DB or `localStorage` writes.
+- **Dashboard `"สรุปการตีบอส"` View & 100% Research Isolation (`dashboard.html`, `js/dashboard.js`):**
+  - Strictly filtered research `state.sessions` and `state.logs` to `mode !== 'BOSS_BATTLE'` so all 4 research KPIs, 5 Chart.js charts, Individual Summary Table, Student Summary Modal, CSV exports, and Chapter 4 Word `.doc`/clipboard tables remain 100% immune to Boss Battle sessions.
+  - Added header segmented switcher (`ภาพรวมงานวิจัย (Pre / Practice / Post)` vs `สรุปการตีบอส (Boss Battle)` with `bossHead` SVG), Boss Session selector (`รวมทุกห้องบอสทั้งหมด (X ห้อง)` + per-session `ครั้งที่ W — ด่าน S (วันที่ DD/MM/YYYY)`), 3 Boss KPI cards, icon legend, and full IEP-filtered Student Boss Performance Table with per-attempt tooltip icons and chronological grouped session pills (`[ครั้งที่ 1: ...] [ครั้งที่ 2: ...]`).
+- **Verification:** `node --check` passed on all 9 JS modules (`SYNTAX_OK`); automated checks verified `BOSS_STAGE_FACTORS` & `computeBossTargetHp` (Round 1 baselines, floor 25 HP, Round 2 Rematch, Round 2 Adaptive 1.08×, unsorted attempts), exact 13 `submit_boss_log` RPC params and 16 `boss_logs` columns against live PostgREST schema cache, zero missing DOM IDs/icons, zero emojis, strict research isolation, and `.github/workflows/keep-alive.yml` untouched (`ERRORS: NONE`).
+
+---
+
+## 3. Previous Updates (Revision 16 — Single-Session Scoped Reset Feature)
 
 - **Icons & Admin UI (`js/icons.js`, `admin.html`):**
   - Added Lucide-style `rotateCcw` inline SVG icon to `js/icons.js`.

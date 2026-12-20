@@ -1,6 +1,7 @@
 import {
   supabase,
   MODE_LABELS,
+  getStageMeta,
   downloadCSV,
   formatNumber,
   roundTo,
@@ -189,6 +190,24 @@ const els = {
   btnResearchInfo: document.getElementById('btn-dash-research-info'),
   loadingBanner: document.getElementById('dash-loading'),
 
+  // Top View Switcher (Research vs Boss Summary)
+  viewBtnResearch: document.getElementById('dash-view-btn-research'),
+  viewBtnBoss: document.getElementById('dash-view-btn-boss'),
+  bossSessionsBadge: document.getElementById('dash-boss-sessions-badge'),
+  researchView: document.getElementById('dash-research-view'),
+  bossView: document.getElementById('dash-boss-view'),
+
+  // Boss Summary View Elements
+  bossSessionSelect: document.getElementById('boss-session-select'),
+  bossKpiRooms: document.getElementById('boss-kpi-rooms'),
+  bossKpiAttempts: document.getElementById('boss-kpi-attempts'),
+  bossKpiDefeated: document.getElementById('boss-kpi-defeated'),
+  bossKpiDefeatedSub: document.getElementById('boss-kpi-defeated-sub'),
+  bossKpiClearRate: document.getElementById('boss-kpi-clear-rate'),
+  bossKpiClearSub: document.getElementById('boss-kpi-clear-sub'),
+  bossTableScopeLabel: document.getElementById('boss-table-scope-label'),
+  bossSummaryTbody: document.getElementById('boss-summary-tbody'),
+
   // Filters
   filterIepAll: document.getElementById('filter-iep-all'),
   filterIepResearch: document.getElementById('filter-iep-research'),
@@ -255,9 +274,13 @@ const els = {
 
 const state = {
   user: null,
+  activeView: 'research', // 'research' | 'boss'
   students: [],
-  sessions: [],
-  logs: [],
+  sessions: [], // STRICTLY research sessions ONLY (mode !== 'BOSS_BATTLE')
+  logs: [], // STRICTLY typing_logs ONLY (mode !== 'BOSS_BATTLE')
+  bossSessions: [], // STRICTLY mode === 'BOSS_BATTLE'
+  bossLogs: [], // STRICTLY boss_logs ONLY
+  selectedBossSessionId: 'ALL',
   excludeIep: false,
   selectedStudentId: 'ALL',
   scatterMode: 'latest', // 'latest' | 'pretest'
@@ -374,29 +397,68 @@ async function fetchAllTypingLogs() {
   return allRows;
 }
 
+async function fetchAllBossLogs() {
+  const pageSize = 1000;
+  let offset = 0;
+  const allRows = [];
+
+  while (true) {
+    const { data, error } = await supabase
+      .from('boss_logs')
+      .select(
+        'log_id, created_at, session_id, student_id, student_no, shift_no, attempt_no, duration_actual_sec, target_hp, damage_dealt, bosses_defeated, is_cleared, net_wpm, accuracy_pct, max_combo, device_tag'
+      )
+      .order('created_at', { ascending: true })
+      .range(offset, offset + pageSize - 1);
+
+    if (error) throw error;
+    if (!data || data.length === 0) break;
+    allRows.push(...data);
+    if (data.length < pageSize) break;
+    offset += pageSize;
+  }
+
+  return allRows;
+}
+
 async function loadAllResearchData() {
   els.loadingBanner.classList.remove('hidden');
   try {
-    const [studentsRes, sessionsRes, logs] = await Promise.all([
+    const [studentsRes, sessionsRes, logs, bossLogs] = await Promise.all([
       supabase
         .from('students')
         .select('student_id, student_no, full_name, default_shift, is_iep_excluded')
         .order('student_no', { ascending: true }),
       supabase
         .from('sessions')
-        .select('session_id, session_date, week_no, mode, stage_id, session_pin, duration_sec, is_active')
+        .select('session_id, session_date, week_no, mode, stage_id, session_pin, duration_sec, is_active, max_attempts, boss_difficulty_scale')
         .order('week_no', { ascending: true }),
       fetchAllTypingLogs(),
+      fetchAllBossLogs().catch(() => []),
     ]);
 
     if (studentsRes.error) throw studentsRes.error;
     if (sessionsRes.error) throw sessionsRes.error;
 
+    const allSessions = sessionsRes.data || [];
+
+    // STRICT RESEARCH ISOLATION: Exclude BOSS_BATTLE completely from research sessions & logs
     state.students = studentsRes.data || [];
-    state.sessions = sessionsRes.data || [];
-    state.logs = logs;
+    state.sessions = allSessions.filter((s) => s.mode !== 'BOSS_BATTLE');
+    state.logs = (logs || []).filter((l) => l.mode !== 'BOSS_BATTLE');
+
+    // Isolated Boss Battle collections
+    state.bossSessions = allSessions
+      .filter((s) => s.mode === 'BOSS_BATTLE')
+      .sort((a, b) => {
+        const wkDiff = Number(b.week_no || 0) - Number(a.week_no || 0);
+        if (wkDiff !== 0) return wkDiff;
+        return String(b.session_date || '').localeCompare(String(a.session_date || ''));
+      });
+    state.bossLogs = bossLogs || [];
 
     updateFilterLabelsAndOptions();
+    populateBossSessionSelector();
     recomputeAndRender();
   } catch (err) {
     alert(`โหลดข้อมูลวิจัยไม่สำเร็จ: ${err.message}`);
@@ -1755,11 +1817,241 @@ function downloadChapter4WordDoc() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function formatDateDDMMYYYY(isoDate) {
+  if (!isoDate || typeof isoDate !== 'string') return '-';
+  const m = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return isoDate;
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+function switchDashboardView(view) {
+  state.activeView = view === 'boss' ? 'boss' : 'research';
+  const isBoss = state.activeView === 'boss';
+
+  els.researchView?.classList.toggle('hidden', isBoss);
+  els.bossView?.classList.toggle('hidden', !isBoss);
+
+  const activeBtnCls =
+    'inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs md:text-sm font-extrabold bg-white text-indigo-700 shadow-xs transition';
+  const inactiveBtnCls =
+    'inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs md:text-sm font-bold text-slate-600 hover:text-slate-900 transition';
+
+  if (els.viewBtnResearch) {
+    els.viewBtnResearch.className = !isBoss ? activeBtnCls : inactiveBtnCls;
+    els.viewBtnResearch.setAttribute('aria-selected', String(!isBoss));
+  }
+  if (els.viewBtnBoss) {
+    els.viewBtnBoss.className = isBoss ? activeBtnCls : inactiveBtnCls;
+    els.viewBtnBoss.setAttribute('aria-selected', String(isBoss));
+  }
+
+  if (isBoss) {
+    renderBossSummaryView();
+  }
+}
+
+function populateBossSessionSelector() {
+  if (!els.bossSessionSelect) return;
+  const sessions = state.bossSessions;
+
+  if (els.bossSessionsBadge) {
+    els.bossSessionsBadge.textContent = String(sessions.length);
+  }
+
+  const prevVal = state.selectedBossSessionId;
+  const stillValid =
+    prevVal === 'ALL' || sessions.some((s) => s.session_id === prevVal);
+  if (!stillValid) {
+    state.selectedBossSessionId = 'ALL';
+  }
+
+  const opts = [
+    `<option value="ALL">รวมทุกห้องบอสทั้งหมด (${sessions.length} ห้อง)</option>`,
+    ...sessions.map((s) => {
+      const stageMeta = getStageMeta(s.stage_id);
+      const dateStr = formatDateDDMMYYYY(s.session_date);
+      return `<option value="${escapeHtml(s.session_id)}">ครั้งที่ ${escapeHtml(s.week_no)} — ${escapeHtml(stageMeta.shortTitle)} (วันที่ ${escapeHtml(dateStr)})</option>`;
+    }),
+  ];
+  els.bossSessionSelect.innerHTML = opts.join('');
+  els.bossSessionSelect.value = state.selectedBossSessionId;
+}
+
+function buildBossAttemptIconHtml(attempt, sessionWeekNo = null) {
+  const prefix = sessionWeekNo !== null ? `ครั้งที่ ${sessionWeekNo} ` : '';
+  const tip = attempt.is_cleared
+    ? `${prefix}รอบที่ ${attempt.attempt_no}: ผ่าน (ตีแตก ${attempt.bosses_defeated} ตัว | ${attempt.damage_dealt}/${attempt.target_hp} ตัวอักษร | ${formatNumber(attempt.net_wpm, 2)} WPM)`
+    : `${prefix}รอบที่ ${attempt.attempt_no}: ไม่ผ่าน (${attempt.damage_dealt}/${attempt.target_hp} ตัวอักษร | ${formatNumber(attempt.net_wpm, 2)} WPM)`;
+  return attempt.is_cleared
+    ? `<span title="${escapeHtml(tip)}" class="inline-flex items-center text-emerald-600 cursor-help">${icon('flagVictory', 'w-4 h-4')}</span>`
+    : `<span title="${escapeHtml(tip)}" class="inline-flex items-center text-rose-500 cursor-help">${icon('bossHead', 'w-4 h-4')}</span>`;
+}
+
+function renderBossSummaryView() {
+  if (!els.bossSummaryTbody) return;
+
+  let filteredStudents = state.excludeIep
+    ? state.students.filter((s) => !s.is_iep_excluded)
+    : [...state.students];
+  if (state.selectedStudentId !== 'ALL') {
+    filteredStudents = filteredStudents.filter((s) => s.student_id === state.selectedStudentId);
+  }
+  filteredStudents.sort((a, b) => Number(a.student_no) - Number(b.student_no));
+
+  const studentSet = new Set(filteredStudents.map((s) => s.student_id));
+  const selectedSessionId = state.selectedBossSessionId;
+  const isAllMode = selectedSessionId === 'ALL';
+  const sessionMap = new Map(state.bossSessions.map((s) => [s.session_id, s]));
+
+  // Chronological session ordering for All-Sessions grouped pills
+  const chronoBossSessions = [...state.bossSessions].sort((a, b) => {
+    const wkDiff = Number(a.week_no || 0) - Number(b.week_no || 0);
+    if (wkDiff !== 0) return wkDiff;
+    const dateDiff = String(a.session_date || '').localeCompare(String(b.session_date || ''));
+    if (dateDiff !== 0) return dateDiff;
+    return String(a.session_id || '').localeCompare(String(b.session_id || ''));
+  });
+
+  const scopedLogs = state.bossLogs.filter((log) => {
+    if (!studentSet.has(log.student_id)) return false;
+    if (!isAllMode && log.session_id !== selectedSessionId) return false;
+    return true;
+  });
+
+  // 3 Compact Boss KPI Cards
+  const totalAttempts = scopedLogs.length;
+  const clearedAttempts = scopedLogs.filter((l) => l.is_cleared === true).length;
+  const totalDefeated = scopedLogs.reduce((acc, l) => acc + Number(l.bosses_defeated || 0), 0);
+  const clearRate = totalAttempts > 0 ? (clearedAttempts / totalAttempts) * 100 : null;
+  const avgDefeatedPerAttempt = totalAttempts > 0 ? totalDefeated / totalAttempts : 0;
+
+  if (isAllMode) {
+    els.bossKpiRooms.textContent = `${state.bossSessions.length} ห้อง`;
+    els.bossKpiAttempts.textContent = `เล่นสะสม ${totalAttempts} รอบ (นักเรียนกลุ่มที่เลือก ${filteredStudents.length} คน)`;
+    els.bossTableScopeLabel.textContent =
+      'แสดงผลรวมทุกห้องบอส — จัดกลุ่มสัญลักษณ์แยกตามครั้งที่ด้านหลังชื่อนักเรียน ชี้เมาส์ที่ไอคอนเพื่อดูรายละเอียด';
+  } else {
+    const selSession = sessionMap.get(selectedSessionId);
+    const meta = getStageMeta(selSession?.stage_id);
+    els.bossKpiRooms.textContent = `ครั้งที่ ${selSession?.week_no ?? '-'}`;
+    els.bossKpiAttempts.textContent = `${meta.shortTitle} • เล่นแล้ว ${totalAttempts} รอบ`;
+    els.bossTableScopeLabel.textContent = `แสดงผลเฉพาะห้อง: ครั้งที่ ${selSession?.week_no ?? '-'} — ${meta.shortTitle} (วันที่ ${formatDateDDMMYYYY(selSession?.session_date)})`;
+  }
+
+  els.bossKpiDefeated.textContent = `${totalDefeated} ตัว`;
+  els.bossKpiDefeatedSub.textContent = `เฉลี่ย ${formatNumber(avgDefeatedPerAttempt, 2)} ตัว/รอบที่เล่น`;
+  els.bossKpiClearRate.textContent = clearRate !== null ? `${formatNumber(clearRate, 2)}%` : '-';
+  els.bossKpiClearSub.textContent = `ผ่าน ${clearedAttempts} / ${totalAttempts} รอบที่เล่น`;
+
+  // Group scoped logs by student_id
+  const logsByStudent = new Map();
+  for (const log of scopedLogs) {
+    if (!logsByStudent.has(log.student_id)) logsByStudent.set(log.student_id, []);
+    logsByStudent.get(log.student_id).push(log);
+  }
+
+  if (filteredStudents.length === 0) {
+    els.bossSummaryTbody.innerHTML =
+      '<tr><td colspan="8" class="py-8 text-center text-slate-400 text-sm">ไม่พบรายชื่อนักเรียนตามตัวกรองที่เลือก</td></tr>';
+    return;
+  }
+
+  els.bossSummaryTbody.innerHTML = '';
+  for (const st of filteredStudents) {
+    const myLogs = logsByStudent.get(st.student_id) || [];
+    const shiftNo = resolveStudentShift(st, state.students.length);
+    const playedRounds = myLogs.length;
+    const passedRounds = myLogs.filter((l) => l.is_cleared === true).length;
+    const totalStudentDefeated = myLogs.reduce((acc, l) => acc + Number(l.bosses_defeated || 0), 0);
+    const maxDefeatedPerRound =
+      playedRounds > 0 ? Math.max(...myLogs.map((l) => Number(l.bosses_defeated || 0))) : 0;
+    const avgBossWpm =
+      playedRounds > 0
+        ? myLogs.reduce((acc, l) => acc + Number(l.net_wpm || 0), 0) / playedRounds
+        : null;
+
+    let iconStripHtml = '';
+    if (playedRounds === 0) {
+      iconStripHtml =
+        '<span class="inline-flex items-center ml-2 text-[11px] font-semibold text-slate-400">ยังไม่เล่น</span>';
+    } else if (!isAllMode) {
+      const ordered = [...myLogs].sort((a, b) => Number(a.attempt_no || 0) - Number(b.attempt_no || 0));
+      iconStripHtml = `<span class="inline-flex items-center gap-1 ml-2 align-middle">${ordered
+        .map((a) => buildBossAttemptIconHtml(a))
+        .join('')}</span>`;
+    } else {
+      // Group each session's attempt icons neatly in subtle session pills
+      const bySession = new Map();
+      for (const l of myLogs) {
+        if (!bySession.has(l.session_id)) bySession.set(l.session_id, []);
+        bySession.get(l.session_id).push(l);
+      }
+
+      const pills = [];
+      const visitedSessionIds = new Set();
+      for (const sess of chronoBossSessions) {
+        const arr = bySession.get(sess.session_id);
+        if (!arr || arr.length === 0) continue;
+        visitedSessionIds.add(sess.session_id);
+        arr.sort((a, b) => Number(a.attempt_no || 0) - Number(b.attempt_no || 0));
+        const icons = arr.map((a) => buildBossAttemptIconHtml(a, sess.week_no)).join('');
+        pills.push(
+          `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-[11px] font-bold text-slate-600"><span>ครั้งที่ ${escapeHtml(sess.week_no)}:</span>${icons}</span>`
+        );
+      }
+      // Fallback for any orphaned session_id not present in state.bossSessions
+      for (const [sid, arr] of bySession.entries()) {
+        if (visitedSessionIds.has(sid)) continue;
+        arr.sort((a, b) => Number(a.attempt_no || 0) - Number(b.attempt_no || 0));
+        const icons = arr.map((a) => buildBossAttemptIconHtml(a)).join('');
+        pills.push(
+          `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-[11px] font-bold text-slate-600">${icons}</span>`
+        );
+      }
+      iconStripHtml = `<span class="inline-flex items-center flex-wrap gap-1 ml-2 align-middle">${pills.join('')}</span>`;
+    }
+
+    const iepBadge = st.is_iep_excluded
+      ? '<span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">IEP</span>'
+      : '';
+    const defeatedBadgeCls =
+      totalStudentDefeated > 0
+        ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+        : 'bg-slate-100 text-slate-500 border border-slate-200';
+
+    const tr = document.createElement('tr');
+    tr.className = 'hover:bg-slate-50 transition';
+    tr.innerHTML = `
+      <td class="py-2.5 px-3 font-extrabold text-slate-700 whitespace-nowrap">${escapeHtml(st.student_no)}</td>
+      <td class="py-2.5 px-3 font-bold text-slate-900">
+        <div class="flex flex-wrap items-center gap-y-1">
+          <span>${escapeHtml(st.full_name)}</span>${iepBadge}${iconStripHtml}
+        </div>
+      </td>
+      <td class="py-2.5 px-2.5 text-center whitespace-nowrap">
+        <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${shiftNo === 1 ? 'bg-sky-100 text-sky-700' : 'bg-indigo-100 text-indigo-700'}">ผลัด ${shiftNo}</span>
+      </td>
+      <td class="py-2.5 px-2.5 text-right font-bold text-slate-700 whitespace-nowrap">${playedRounds}</td>
+      <td class="py-2.5 px-2.5 text-right font-bold ${passedRounds > 0 ? 'text-emerald-700' : 'text-slate-400'} whitespace-nowrap">${passedRounds}</td>
+      <td class="py-2.5 px-2.5 text-center whitespace-nowrap">
+        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold ${defeatedBadgeCls}">
+          ${totalStudentDefeated > 0 ? icon('flagVictory', 'w-3.5 h-3.5 text-emerald-600') : ''}
+          <span>${totalStudentDefeated} ตัว</span>
+        </span>
+      </td>
+      <td class="py-2.5 px-2.5 text-right font-bold text-slate-700 whitespace-nowrap">${playedRounds > 0 ? maxDefeatedPerRound : '-'}</td>
+      <td class="py-2.5 px-3 text-right font-extrabold text-blue-700 whitespace-nowrap">${avgBossWpm !== null ? formatNumber(avgBossWpm, 2) : '-'}</td>
+    `;
+    els.bossSummaryTbody.appendChild(tr);
+  }
+}
+
 function recomputeAndRender() {
   state.computed = computeAnalytics();
   renderKPIs(state.computed);
   renderCharts(state.computed);
   renderSummaryTable(state.computed);
+  renderBossSummaryView();
 }
 
 // ============================================================================
@@ -1816,6 +2108,13 @@ function bindEvents() {
   });
 
   els.btnRefresh.addEventListener('click', () => loadAllResearchData());
+
+  els.viewBtnResearch?.addEventListener('click', () => switchDashboardView('research'));
+  els.viewBtnBoss?.addEventListener('click', () => switchDashboardView('boss'));
+  els.bossSessionSelect?.addEventListener('change', () => {
+    state.selectedBossSessionId = els.bossSessionSelect.value;
+    renderBossSummaryView();
+  });
 
   els.filterIepAll.addEventListener('click', () => {
     state.excludeIep = false;

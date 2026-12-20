@@ -760,6 +760,583 @@ body {
   }
 }
 
+/* ==========================================================================
+   Bento Grid Pixel Boss Battle Arena & Real-Time RPG VFX (60 FPS)
+   ========================================================================== */
+
+.bento-boss-screen {
+  background: #e2e8f0;
+}
+
+.bento-boss-screen #game-bento-main {
+  gap: 0.5rem;
+  padding-top: 0.4rem;
+  padding-bottom: 0.45rem;
+}
+
+.bento-boss-screen #warning-banner-slot {
+  height: 1.5rem;
+}
+
+.bento-boss-screen #typing-bento-col {
+  background: rgba(255, 255, 255, 0.92);
+  border: 1.5px solid #cbd5e1;
+  border-radius: 22px;
+  padding: 0.65rem 0.85rem;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+  min-width: 0;
+  height: 100%;
+  justify-content: center;
+}
+
+.bento-boss-screen #typing-canvas {
+  --mt-font-size: clamp(1.45rem, 1.85vw, 1.88rem);
+  --mt-line-h: clamp(3.15rem, 3.85vw, 3.9rem);
+  padding: 0.95rem 1.35rem;
+  border-radius: 18px;
+}
+
+.bento-boss-screen #mt-char-guide-bar {
+  height: 44px;
+  margin-bottom: 0.4rem;
+}
+
+.bento-boss-screen #typing-helper-strip {
+  height: 30px;
+  margin-top: 0.35rem;
+}
+
+.bento-boss-screen #word-card {
+  padding: 0.85rem 1.25rem;
+}
+
+.bento-boss-screen #current-word-display {
+  padding-top: 0.35rem;
+  padding-bottom: 0.35rem;
+  font-size: clamp(2.4rem, 3.6vw, 3.35rem);
+}
+
+.bento-boss-screen #keyboard-bento-wrap {
+  background: rgba(255, 255, 255, 0.9);
+  border: 1.5px solid #cbd5e1;
+  border-radius: 22px;
+  padding: 0.45rem 0.65rem;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+}
+
+.bento-boss-screen .kb-shell {
+  max-width: 100%;
+  box-shadow: none;
+}
+
+/* Dark RPG Pixel Boss Bento Card (col-span-4) */
+.boss-bento-card {
+  position: relative;
+  background-color: #0f172a;
+  background-image:
+    radial-gradient(circle at 50% 48%, var(--boss-glow, rgba(16, 185, 129, 0.28)) 0%, rgba(15, 23, 42, 0) 64%),
+    linear-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+  background-size: 100% 100%, 16px 16px, 16px 16px;
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
+  border-radius: 22px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.boss-bento-card.boss-tier-gold {
+  border-color: rgba(250, 204, 21, 0.62);
+  box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.22), 0 12px 30px rgba(245, 158, 11, 0.22), inset 0 1px 0 rgba(254, 240, 138, 0.22);
+}
+
+/* Special Boss Spotlight Themes (#13 Creator God, #14 Demon Lord, #15 Secret Boss Kru Pae) */
+.boss-bento-card.boss-aura-celestial {
+  border-color: rgba(253, 224, 71, 0.65);
+  box-shadow: 0 0 0 1px rgba(253, 224, 71, 0.25), 0 12px 32px rgba(250, 204, 21, 0.26), inset 0 0 28px rgba(254, 249, 195, 0.12);
+}
+
+.boss-bento-card.boss-aura-hellfire {
+  border-color: rgba(239, 68, 68, 0.72);
+  box-shadow: 0 0 0 1px rgba(168, 85, 247, 0.28), 0 12px 32px rgba(220, 38, 38, 0.34), inset 0 0 28px rgba(220, 38, 38, 0.16);
+}
+
+.boss-bento-card.boss-aura-secret {
+  border-color: rgba(245, 158, 11, 0.88);
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.32), 0 14px 36px rgba(217, 119, 6, 0.32), inset 0 1px 0 rgba(254, 240, 138, 0.32);
+}
+
+/* Secret Final Boss #15 ("ครูเป้") Cane-Whack VFX & 5-Pip Meter */
+@keyframes kruPaeWhackLunge {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  22% { transform: translate3d(10px, -4px, 0) rotate(11deg) scale(1.06); }
+  48% { transform: translate3d(-16px, 4px, 0) rotate(-14deg) scale(1.14); filter: brightness(1.3); }
+  75% { transform: translate3d(-4px, 1px, 0) rotate(-4deg) scale(1.03); }
+  100% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); filter: none; }
+}
+
+.kru-pae-whack-lunge {
+  animation: kruPaeWhackLunge 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes bossCardWhackShake {
+  0% { transform: translate3d(0, 0, 0); border-color: rgba(245, 158, 11, 0.95); }
+  18% { transform: translate3d(-9px, -3px, 0); border-color: rgba(239, 68, 68, 0.95); box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.38), 0 12px 30px rgba(239, 68, 68, 0.3); }
+  38% { transform: translate3d(9px, 3px, 0); border-color: rgba(251, 191, 36, 0.95); }
+  58% { transform: translate3d(-6px, 2px, 0); border-color: rgba(239, 68, 68, 0.85); }
+  78% { transform: translate3d(4px, -1px, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+.boss-bento-card.boss-card-whack-shake {
+  animation: bossCardWhackShake 460ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes caneSlashWhip {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.45) rotate(16deg); }
+  22% { opacity: 1; transform: translate(-50%, -50%) scale(1.12) rotate(-2deg); }
+  72% { opacity: 0.92; transform: translate(-50%, -50%) scale(1.18) rotate(-7deg); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.26) rotate(-10deg); }
+}
+
+.boss-vfx-cane-slash {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 230px;
+  height: 190px;
+  pointer-events: none;
+  z-index: 10;
+  animation: caneSlashWhip 540ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes caneComicCallout {
+  0% { opacity: 0; transform: translate(-50%, 8px) scale(0.55) rotate(-5deg); }
+  18% { opacity: 1; transform: translate(-50%, -6px) scale(1.14) rotate(2deg); }
+  75% { opacity: 1; transform: translate(-50%, -18px) scale(1.03) rotate(-1deg); }
+  100% { opacity: 0; transform: translate(-50%, -36px) scale(0.96) rotate(0deg); }
+}
+
+.boss-vfx-whack-callout {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ef4444 0%, #d97706 100%);
+  border: 2px solid #fef08a;
+  color: #ffffff;
+  font-family: 'Sarabun', 'Noto Sans Thai', sans-serif;
+  font-weight: 900;
+  font-size: 0.95rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.65), 0 0 14px rgba(250, 204, 21, 0.55);
+  pointer-events: none;
+  z-index: 11;
+  animation: caneComicCallout 860ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.kru-pip {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(251, 191, 36, 0.55);
+  background: rgba(30, 41, 59, 0.85);
+  transition: background-color 120ms ease, transform 120ms ease, box-shadow 120ms ease;
+}
+
+.kru-pip.kru-pip-filled {
+  background: #f43f5e;
+  border-color: #fde047;
+  box-shadow: 0 0 7px rgba(244, 63, 94, 0.85);
+  transform: scale(1.15);
+}
+
+.boss-stage-glow {
+  position: absolute;
+  width: 220px;
+  height: 180px;
+  border-radius: 999px;
+  background: radial-gradient(circle, var(--boss-glow, rgba(16, 185, 129, 0.4)) 0%, rgba(15, 23, 42, 0) 70%);
+  pointer-events: none;
+  filter: blur(10px);
+}
+
+.boss-ground-shadow {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 156px;
+  height: 20px;
+  border-radius: 999px;
+  background: radial-gradient(ellipse at center, rgba(2, 6, 23, 0.78) 0%, rgba(2, 6, 23, 0.35) 55%, rgba(2, 6, 23, 0) 76%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.pixel-boss-svg {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  display: block;
+  width: auto;
+  height: 100%;
+  max-height: 184px;
+  max-width: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.55));
+}
+
+.boss-bento-card.boss-has-cane-meter .pixel-boss-svg {
+  max-height: 162px;
+}
+
+.boss-stage {
+  overflow: visible;
+}
+
+/* 2-Frame Retro Pixel Animation (Zero JS Loop Overhead, ~450ms per Frame) */
+@keyframes pixelFrame0 {
+  0%, 49.99% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+@keyframes pixelFrame1 {
+  0%, 49.99% { opacity: 0; }
+  50%, 100% { opacity: 1; }
+}
+
+.pixel-boss-frame-0 {
+  animation: pixelFrame0 900ms steps(1) infinite;
+}
+
+.pixel-boss-frame-1 {
+  animation: pixelFrame1 900ms steps(1) infinite;
+}
+
+.boss-sprite-wrap {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  will-change: transform, filter, opacity;
+}
+
+@keyframes bossIdleBob {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -4px, 0); }
+}
+
+.boss-idle-bob {
+  animation: bossIdleBob 2.1s ease-in-out infinite;
+}
+
+@keyframes bossHitShake {
+  0% { transform: translate3d(0, 0, 0) scale(1); filter: brightness(2.4) saturate(1.4) drop-shadow(0 0 14px rgba(248, 113, 113, 0.95)); }
+  25% { transform: translate3d(-8px, -3px, 0) scale(0.92); filter: brightness(2) sepia(0.5) hue-rotate(-30deg) drop-shadow(0 0 16px rgba(239, 68, 68, 0.9)); }
+  55% { transform: translate3d(7px, 2px, 0) scale(1.04); filter: brightness(1.45); }
+  80% { transform: translate3d(-3px, 0, 0) scale(0.98); }
+  100% { transform: translate3d(0, 0, 0) scale(1); filter: none; }
+}
+
+.boss-hit-flash {
+  animation: bossHitShake 145ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes bossDefeatBurst {
+  0% { transform: scale(1) rotate(0deg); opacity: 1; filter: brightness(2.4); }
+  40% { transform: scale(1.36) rotate(-10deg); opacity: 0.95; filter: brightness(2.8) drop-shadow(0 0 24px rgba(250, 204, 21, 0.95)); }
+  75% { transform: scale(0.55) rotate(12deg); opacity: 0.25; filter: brightness(1.8); }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; filter: none; }
+}
+
+.boss-defeat-burst {
+  animation: bossDefeatBurst 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes bossShieldPulse {
+  0%, 100% { border-color: rgba(148, 163, 184, 0.28); }
+  45% { border-color: rgba(244, 63, 94, 0.88); box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.25), 0 12px 28px rgba(15, 23, 42, 0.3); }
+}
+
+.boss-shield-flash {
+  animation: bossShieldPulse 280ms ease-out both;
+}
+
+/* 10-Combo Ultimate Skill Arena Recoil & Golden Glow */
+@keyframes bossUltimateShake {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  15% { transform: translate3d(-8px, -4px, 0) scale(1.015); }
+  35% { transform: translate3d(8px, 3px, 0) scale(0.99); }
+  55% { transform: translate3d(-6px, 2px, 0) scale(1.01); }
+  75% { transform: translate3d(5px, -2px, 0) scale(1); }
+  100% { transform: translate3d(0, 0, 0) scale(1); }
+}
+
+.boss-bento-card.boss-ult-glow {
+  border-color: rgba(250, 204, 21, 0.95) !important;
+  box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.42), 0 0 28px rgba(56, 189, 248, 0.42), 0 12px 28px rgba(15, 23, 42, 0.35);
+  animation: bossUltimateShake 260ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes bossUltStrike {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.42) rotate(-10deg); filter: brightness(2.2); }
+  25% { opacity: 1; transform: translate(-50%, -50%) scale(1.16) rotate(0deg); filter: brightness(1.8); }
+  70% { opacity: 0.9; transform: translate(-50%, -50%) scale(1.24) rotate(4deg); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.38) rotate(8deg); }
+}
+
+.boss-vfx-ultimate {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 215px;
+  height: 195px;
+  pointer-events: none;
+  z-index: 9;
+  animation: bossUltStrike 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes ultCalloutFloat {
+  0% { opacity: 0; transform: translate(-50%, 10px) scale(0.65); }
+  18% { opacity: 1; transform: translate(-50%, -8px) scale(1.22); }
+  75% { opacity: 1; transform: translate(-50%, -36px) scale(1.06); }
+  100% { opacity: 0; transform: translate(-50%, -62px) scale(0.95); }
+}
+
+.boss-vfx-ult-text {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  font-family: 'Sarabun', 'Noto Sans Thai', sans-serif;
+  font-weight: 900;
+  color: #fde047;
+  text-shadow: 0 2px 0 #78350f, 0 0 14px rgba(250, 204, 21, 0.95), 0 0 24px rgba(56, 189, 248, 0.75);
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 10;
+  animation: ultCalloutFloat 820ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* 10-Segment Ultimate Charge Gauge */
+.boss-ult-seg {
+  height: 7px;
+  border-radius: 3px;
+  background: rgba(51, 65, 85, 0.9);
+  border: 1px solid rgba(100, 116, 139, 0.35);
+  transition: background-color 110ms ease, box-shadow 110ms ease, transform 110ms ease;
+}
+
+.boss-ult-seg.ult-fill-cyan {
+  background: #22d3ee;
+  border-color: #67e8f9;
+  box-shadow: 0 0 6px rgba(34, 211, 238, 0.65);
+}
+
+.boss-ult-seg.ult-fill-amber {
+  background: #fbbf24;
+  border-color: #fde68a;
+  box-shadow: 0 0 7px rgba(251, 191, 36, 0.72);
+}
+
+.boss-ult-seg.ult-fill-gold {
+  background: linear-gradient(90deg, #facc15 0%, #fef08a 100%);
+  border-color: #fef9c3;
+  box-shadow: 0 0 9px rgba(250, 204, 21, 0.9);
+  transform: scaleY(1.12);
+}
+
+@keyframes ultBreakFlash {
+  0%, 100% { background-color: rgba(15, 23, 42, 0.55); border-color: rgba(71, 85, 105, 0.5); }
+  35% { background-color: rgba(244, 63, 94, 0.28); border-color: rgba(251, 113, 133, 0.85); }
+}
+
+.boss-ult-break {
+  animation: ultBreakFlash 280ms ease-out both;
+}
+
+/* Transient Combat VFX inside #boss-vfx-layer */
+@keyframes bossSlashArc {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.55) rotate(-18deg); }
+  30% { opacity: 1; transform: translate(-50%, -50%) scale(1.08) rotate(2deg); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.22) rotate(12deg); }
+}
+
+.boss-vfx-slash {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 140px;
+  height: 140px;
+  pointer-events: none;
+  z-index: 6;
+  animation: bossSlashArc 190ms ease-out forwards;
+}
+
+@keyframes bossCrossSlash {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.45); }
+  35% { opacity: 1; transform: translate(-50%, -50%) scale(1.16); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.38); }
+}
+
+.boss-vfx-cross {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 175px;
+  height: 175px;
+  pointer-events: none;
+  z-index: 7;
+  animation: bossCrossSlash 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes dmgFloatUp {
+  0% { opacity: 0; transform: translate(-50%, 6px) scale(0.75); }
+  20% { opacity: 1; transform: translate(-50%, -8px) scale(1.12); }
+  100% { opacity: 0; transform: translate(-50%, -56px) scale(0.95); }
+}
+
+.boss-vfx-dmg {
+  position: absolute;
+  top: 44%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 0 #0f172a, 0 0 10px rgba(15, 23, 42, 0.9);
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 8;
+  animation: dmgFloatUp 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes bossBlockPop {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.65); }
+  30% { opacity: 0.95; transform: translate(-50%, -50%) scale(1.06); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.15); }
+}
+
+.boss-vfx-block {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+  z-index: 8;
+  animation: bossBlockPop 300ms ease-out forwards;
+}
+
+/* Retro Glowing Segmented Boss HP Bar */
+.boss-hp-track {
+  position: relative;
+  height: 16px;
+  border-radius: 999px;
+  background: #1e293b;
+  border: 1.5px solid #334155;
+  overflow: hidden;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.5);
+}
+
+.boss-hp-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 95ms ease-out, background-color 180ms ease;
+  will-change: width;
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.55);
+}
+
+.boss-hp-segments {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent 0,
+    transparent 18px,
+    rgba(15, 23, 42, 0.45) 18px,
+    rgba(15, 23, 42, 0.45) 20px
+  );
+}
+
+/* Compact 100vh Bento Fit on 1280x720 Screens (Zero Vertical Scroll) */
+@media (max-height: 760px) {
+  .bento-boss-screen header {
+    padding-top: 0.4rem;
+    padding-bottom: 0.4rem;
+  }
+  .bento-boss-screen #game-bento-main {
+    gap: 0.35rem;
+    padding-top: 0.25rem;
+    padding-bottom: 0.35rem;
+  }
+  .bento-boss-screen #warning-banner-slot {
+    height: 1.25rem;
+  }
+  .bento-boss-screen .boss-bento-card {
+    padding: 0.55rem 0.75rem;
+  }
+  .bento-boss-screen .pixel-boss-svg {
+    width: auto;
+    height: 100%;
+    max-height: 148px;
+  }
+  .bento-boss-screen .boss-bento-card.boss-has-cane-meter .pixel-boss-svg {
+    max-height: 128px;
+  }
+  .bento-boss-screen .boss-ground-shadow {
+    width: 122px;
+    height: 14px;
+    bottom: 2px;
+  }
+  .bento-boss-screen .boss-ult-seg {
+    height: 6px;
+  }
+  .bento-boss-screen #typing-bento-col {
+    padding: 0.45rem 0.65rem;
+  }
+  .bento-boss-screen #mt-char-guide-bar {
+    height: 38px;
+    margin-bottom: 0.25rem;
+  }
+  .bento-boss-screen #typing-canvas {
+    --mt-font-size: clamp(1.38rem, 1.72vw, 1.7rem);
+    --mt-line-h: 2.95rem;
+    padding: 0.55rem 0.9rem;
+  }
+  .bento-boss-screen #typing-helper-strip {
+    height: 26px;
+    margin-top: 0.2rem;
+  }
+  .bento-boss-screen #word-card {
+    padding: 0.55rem 0.85rem;
+  }
+  .bento-boss-screen #current-word-display {
+    padding-top: 0.2rem;
+    padding-bottom: 0.2rem;
+    font-size: 2.35rem;
+  }
+  .bento-boss-screen #keyboard-bento-wrap {
+    padding: 0.3rem 0.5rem;
+  }
+  .bento-boss-screen .kb-shell {
+    padding: 5px 8px 6px;
+  }
+  .bento-boss-screen .kb-key {
+    height: 35px;
+    padding: 2px 4px;
+  }
+  .bento-boss-screen .kb-key-space {
+    height: 29px;
+  }
+}
+
 /* Sortable table cursor & scrollbar polish */
 .sortable-th {
   cursor: pointer;

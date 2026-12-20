@@ -2,6 +2,8 @@ import {
   supabase,
   MODE_LABELS,
   getStageMeta,
+  computeBossTargetHp,
+  computeBossBattleProgress,
   getDeviceTag,
   setDeviceTag,
   generateUUID,
@@ -21,6 +23,7 @@ import {
   setKeyboardInteractive,
 } from './keyboard.js';
 import { icon } from './icons.js';
+import { BOSS_ROSTER, getBossByGlobalIndex, renderPixelBossSvg } from './boss-sprites.js';
 
 // Strict URL-only Teacher Touch Demo Mode isolation (?demo=1)
 const isDemoMode = new URLSearchParams(window.location.search).get('demo') === '1';
@@ -30,6 +33,11 @@ const DEMO_STUDENT = {
   student_no: 1,
   full_name: 'เด็กชายสมชาย ตัวอย่าง',
   default_shift: 1,
+  pretest_net_wpm: 8.5,
+  last_net_wpm: 10.2,
+  last_accuracy_pct: 91.5,
+  best_net_wpm: 11.4,
+  boss_attempts: [],
 };
 
 const DEMO_STAGE_OPTIONS = [
@@ -48,6 +56,7 @@ const DEMO_STAGE_OPTIONS = [
 ];
 
 const PENDING_LOGS_KEY = 'thai_typing_pending_logs';
+const BOSS_PENDING_LOGS_KEY = 'boss_pending_logs';
 const COMBINING_MARKS = new Set([
   'ั', 'ิ', 'ี', 'ึ', 'ื', 'ุ', 'ู', 'ฺ',
   '่', '้', '๊', '๋', '็', '์', 'ํ',
@@ -178,12 +187,17 @@ const els = {
   confirmStudentNo: document.getElementById('confirm-student-no'),
   confirmStudentName: document.getElementById('confirm-student-name'),
   confirmStudentShift: document.getElementById('confirm-student-shift'),
+  confirmWarningText: document.getElementById('confirm-warning-text'),
   confirmStartBtn: document.getElementById('confirm-start-btn'),
   confirmCancelBtn: document.getElementById('confirm-cancel-btn'),
 
   // Screen 3
   demoControlBar: document.getElementById('demo-control-bar'),
   demoStageSelect: document.getElementById('demo-stage-select'),
+  demoBossToggleBtn: document.getElementById('demo-boss-toggle-btn'),
+  demoBossToggleLabel: document.getElementById('demo-boss-toggle-label'),
+  demoNextBossBtn: document.getElementById('demo-next-boss-btn'),
+  demoNextBossLabel: document.getElementById('demo-next-boss-label'),
   demoRestartBtn: document.getElementById('demo-restart-btn'),
   demoSummaryBtn: document.getElementById('demo-summary-btn'),
   demoExitBtn: document.getElementById('demo-exit-btn'),
@@ -192,12 +206,41 @@ const els = {
   hudModeBadge: document.getElementById('hud-mode-badge'),
   hudStageBadge: document.getElementById('hud-stage-badge'),
   hudEngineBadge: document.getElementById('hud-engine-badge'),
+  hudBossRoundPill: document.getElementById('hud-boss-round-pill'),
+  hudBossDefeatedPill: document.getElementById('hud-boss-defeated-pill'),
   hudTimer: document.getElementById('hud-timer'),
   hudWpm: document.getElementById('hud-wpm'),
   hudAcc: document.getElementById('hud-acc'),
   hudCombo: document.getElementById('hud-combo'),
   hudDebugBtn: document.getElementById('hud-debug-btn'),
   hudMuteBtn: document.getElementById('hud-mute-btn'),
+  practiceSelfRaceBar: document.getElementById('practice-self-race-bar'),
+  selfRacePrevLabel: document.getElementById('self-race-prev-label'),
+  selfRaceFill: document.getElementById('self-race-fill'),
+  selfRaceBestLabel: document.getElementById('self-race-best-label'),
+  selfRaceStatusPill: document.getElementById('self-race-status-pill'),
+  gameBentoMiddle: document.getElementById('game-bento-middle'),
+  bossBentoCard: document.getElementById('boss-bento-card'),
+  typingBentoCol: document.getElementById('typing-bento-col'),
+  bossWavePill: document.getElementById('boss-wave-pill'),
+  bossSecretBadge: document.getElementById('boss-secret-badge'),
+  bossMonsterName: document.getElementById('boss-monster-name'),
+  bossTierBadge: document.getElementById('boss-tier-badge'),
+  bossStageGlow: document.getElementById('boss-stage-glow'),
+  bossSpriteWrap: document.getElementById('boss-sprite-wrap'),
+  bossVfxLayer: document.getElementById('boss-vfx-layer'),
+  bossAdaptiveBadge: document.getElementById('boss-adaptive-badge'),
+  kruPaeCaneMeter: document.getElementById('kru-pae-cane-meter'),
+  kruPaeCanePips: document.getElementById('kru-pae-cane-pips'),
+  bossDefeatedCounter: document.getElementById('boss-defeated-counter'),
+  bossTotalCounter: document.getElementById('boss-total-counter'),
+  bossTierHint: document.getElementById('boss-tier-hint'),
+  bossUltBarWrap: document.getElementById('boss-ult-bar-wrap'),
+  bossUltCount: document.getElementById('boss-ult-count'),
+  bossUltSegments: document.getElementById('boss-ult-segments'),
+  bossHpFill: document.getElementById('boss-hp-fill'),
+  bossHpText: document.getElementById('boss-hp-text'),
+  bossDamageVal: document.getElementById('boss-damage-val'),
   langWarningBanner: document.getElementById('lang-warning-banner'),
   capsWarningBanner: document.getElementById('caps-warning-banner'),
   guideModeBadge: document.getElementById('guide-mode-badge'),
@@ -222,12 +265,22 @@ const els = {
   keyDebugHistory: document.getElementById('key-debug-history'),
 
   // Screen 4
+  summaryStandardHeader: document.getElementById('summary-standard-header'),
   summaryStars: document.getElementById('summary-stars'),
+  summaryBossHero: document.getElementById('summary-boss-hero'),
+  summaryBossIcon: document.getElementById('summary-boss-icon'),
+  summaryBossTitle: document.getElementById('summary-boss-title'),
+  summaryBossMeta: document.getElementById('summary-boss-meta'),
+  summaryPracticeCompare: document.getElementById('summary-practice-compare'),
+  summaryPbBadge: document.getElementById('summary-pb-badge'),
+  summaryCompareGrid: document.getElementById('summary-compare-grid'),
   summaryStudentLabel: document.getElementById('summary-student-label'),
   summaryStageLabel: document.getElementById('summary-stage-label'),
   summaryNetWpm: document.getElementById('summary-net-wpm'),
+  summaryCard3Label: document.getElementById('summary-card3-label'),
   summaryGrossWpm: document.getElementById('summary-gross-wpm'),
   summaryAcc: document.getElementById('summary-acc'),
+  summaryCard4Label: document.getElementById('summary-card4-label'),
   summaryWords: document.getElementById('summary-words'),
   summaryCombo: document.getElementById('summary-combo'),
   summaryWarnings: document.getElementById('summary-warnings'),
@@ -300,7 +353,35 @@ const state = {
 
   // Summary / Logout state
   demoStageId: 'STAGE_5',
+  demoBossEnabled: false,
+  demoBossPreviewOffset: 0,
+  isBossMode: false,
+  bossTargetHp: 50,
+  bossStartingHp: 50,
+  bossAttemptNumber: 1,
+  bossMaxAttempts: 2,
+  bossIsRematch: false,
+  bossIsCarryoverHp: false,
+  bossIsAdaptiveScale: false,
+  bossPrevTotalDefeated: 0,
+  bossDefeatedCount: 0,
+  bossPeakDamage: 0,
+  ultimateCharge: 0,
+  bonusUltimateDamage: 0,
+  ultimatesTriggered: 0,
+  kruPaeErrorStrikes: 0,
+  currentBossMeta: null,
+  currentBossId: null,
+  bossHitTimer: null,
+  bossShieldTimer: null,
+  bossSwapTimer: null,
+  bossUltBreakTimer: null,
+  bossUltGlowTimer: null,
+  kruPaeWhackTimer: null,
+  lastSubmissionType: 'typing',
   lastPayload: null,
+  pendingSubmitPromise: null,
+  lastConfirmedBossAttempt: null,
   logoutIntervalId: null,
   logoutRemainingSec: 15,
 };
@@ -370,6 +451,68 @@ function removePendingLog(logId) {
   writePendingLogs(list);
 }
 
+// Separate Offline Submission Queue for BOSS_BATTLE (Strictly Isolated from typing_logs)
+function readPendingBossLogs() {
+  try {
+    const raw = localStorage.getItem(BOSS_PENDING_LOGS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePendingBossLogs(list) {
+  try {
+    localStorage.setItem(BOSS_PENDING_LOGS_KEY, JSON.stringify(list));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function enqueuePendingBossLog(payload) {
+  if (isDemoMode) return;
+  const list = readPendingBossLogs();
+  const exists = list.some((item) => item.p_log_id === payload.p_log_id);
+  if (!exists) {
+    list.push(payload);
+    writePendingBossLogs(list);
+  }
+}
+
+function removePendingBossLog(logId) {
+  if (isDemoMode) return;
+  const list = readPendingBossLogs().filter((item) => item.p_log_id !== logId);
+  writePendingBossLogs(list);
+}
+
+async function submitSingleBossPayload(payload) {
+  if (isDemoMode) {
+    return { ok: false, retryable: false, code: 'DEMO_MODE_BLOCKED' };
+  }
+  const { data, error } = await supabase.rpc('submit_boss_log', payload);
+  if (error) {
+    const errText = extractRpcErrorText(error);
+    if (errText.includes('ALREADY_SUBMITTED') || errText.includes('MAX_ATTEMPTS')) {
+      return { ok: true, permanentStatus: 'already_submitted', errorText: errText };
+    }
+    if (errText.includes('SESSION_CLOSED_OR_INVALID')) {
+      return { ok: false, retryable: false, code: 'SESSION_CLOSED_OR_INVALID', errorText: errText };
+    }
+    if (errText.includes('STUDENT_NOT_FOUND')) {
+      return { ok: false, retryable: false, code: 'STUDENT_NOT_FOUND', errorText: errText };
+    }
+    return { ok: false, retryable: true, code: 'NETWORK_OR_SERVER', errorText: errText };
+  }
+
+  const res = normalizeRpcData(data);
+  if (res && (res.status === 'saved' || res.status === 'already_saved')) {
+    return { ok: true, status: res.status, attemptNo: Number(res.attempt_no) || null };
+  }
+  return { ok: true, status: 'saved', attemptNo: Number(res?.attempt_no) || null };
+}
+
 async function submitSinglePayload(payload) {
   if (isDemoMode) {
     return { ok: false, retryable: false, code: 'DEMO_MODE_BLOCKED' };
@@ -391,25 +534,27 @@ async function submitSinglePayload(payload) {
 
   const res = normalizeRpcData(data);
   if (res && (res.status === 'saved' || res.status === 'already_saved')) {
-    return { ok: true, status: res.status };
+    return { ok: true, status: res.status, attemptNo: Number(res.attempt_no) || null };
   }
-  return { ok: true, status: 'saved' };
+  return { ok: true, status: 'saved', attemptNo: Number(res?.attempt_no) || null };
 }
 
 async function flushPendingLogsOnStartup() {
   if (isDemoMode) return;
-  const queue = readPendingLogs();
-  if (queue.length === 0) {
+  const typingQueue = readPendingLogs();
+  const bossQueue = readPendingBossLogs();
+  const totalQueued = typingQueue.length + bossQueue.length;
+  if (totalQueued === 0) {
     els.pinOfflineBanner.classList.add('hidden');
     return;
   }
 
   els.pinOfflineBanner.classList.remove('hidden');
-  els.pinOfflineText.innerHTML = `${icon('loader', 'w-4 h-4 animate-spin')}<span>พบคะแนนค้างส่ง ${queue.length} รายการ กำลังส่งอัตโนมัติ...</span>`;
+  els.pinOfflineText.innerHTML = `${icon('loader', 'w-4 h-4 animate-spin')}<span>พบคะแนนค้างส่ง ${totalQueued} รายการ กำลังส่งอัตโนมัติ...</span>`;
   els.pinOfflineRetry.classList.add('hidden');
 
   let flushed = 0;
-  for (const payload of queue) {
+  for (const payload of typingQueue) {
     try {
       const result = await submitSinglePayload(payload);
       if (result.ok || result.code === 'STUDENT_NOT_FOUND') {
@@ -421,7 +566,19 @@ async function flushPendingLogsOnStartup() {
     }
   }
 
-  const remaining = readPendingLogs().length;
+  for (const payload of bossQueue) {
+    try {
+      const result = await submitSingleBossPayload(payload);
+      if (result.ok || result.code === 'STUDENT_NOT_FOUND') {
+        removePendingBossLog(payload.p_log_id);
+        flushed += 1;
+      }
+    } catch {
+      // Keep in queue for later retry
+    }
+  }
+
+  const remaining = readPendingLogs().length + readPendingBossLogs().length;
   if (remaining === 0) {
     els.pinOfflineBanner.classList.remove('bg-amber-50', 'border-amber-200', 'text-amber-800');
     els.pinOfflineBanner.classList.add('bg-emerald-50', 'border-emerald-200', 'text-emerald-800');
@@ -504,27 +661,64 @@ async function fetchSessionAndRoster(pin) {
   return payload;
 }
 
+function getStudentBossAttempts(student) {
+  const raw = Array.isArray(student?.boss_attempts) ? student.boss_attempts : [];
+  return [...raw].sort((a, b) => Number(a.attempt_no || 0) - Number(b.attempt_no || 0));
+}
+
+function getStudentBossAttemptsUsed(student) {
+  const arrLen = Array.isArray(student?.boss_attempts) ? student.boss_attempts.length : 0;
+  const reported = Number(student?.attempts_used);
+  return Math.max(arrLen, Number.isFinite(reported) ? reported : 0);
+}
+
+function renderBossAttemptIconsInline(attempts) {
+  if (!attempts || attempts.length === 0) return '';
+  return attempts
+    .map((a) => {
+      const tip = a.is_cleared
+        ? `รอบที่ ${a.attempt_no}: ผ่าน (ตีแตก ${a.bosses_defeated || 1} ตัว | ${a.damage_dealt}/${a.target_hp} ตัวอักษร)`
+        : `รอบที่ ${a.attempt_no}: ไม่ผ่าน (${a.damage_dealt}/${a.target_hp} ตัวอักษร)`;
+      return a.is_cleared
+        ? `<span title="${escapeHtml(tip)}" class="inline-flex items-center text-emerald-600">${icon('flagVictory', 'w-4 h-4')}</span>`
+        : `<span title="${escapeHtml(tip)}" class="inline-flex items-center text-rose-500">${icon('bossHead', 'w-4 h-4')}</span>`;
+    })
+    .join('');
+}
+
 function renderRoster() {
   const session = state.session;
+  const isBossSession = session.mode === 'BOSS_BATTLE';
+  const maxAttempts = isBossSession ? Number(session.max_attempts) || 2 : 1;
   const stageMeta = getStageMeta(session.stage_id);
   const modeLabel = MODE_LABELS[session.mode] || session.mode;
   const students = [...state.students].sort((a, b) => a.student_no - b.student_no);
 
-  const completedTotal = students.filter((s) => s.has_completed).length;
+  const isStudentDone = (s) =>
+    isBossSession ? getStudentBossAttemptsUsed(s) >= maxAttempts : Boolean(s.has_completed);
+
+  const completedTotal = students.filter(isStudentDone).length;
+  const playedBossTotal = isBossSession
+    ? students.filter((s) => getStudentBossAttemptsUsed(s) > 0).length
+    : completedTotal;
   const mins = Math.floor(session.duration_sec / 60);
   const remSec = session.duration_sec % 60;
   const durText = remSec === 0 ? `${mins} นาที` : `${mins} นาที ${remSec} วินาที`;
 
-  els.rosterSessionBadge.textContent = `ครั้งที่ ${session.week_no} • ${modeLabel}`;
+  els.rosterSessionBadge.textContent = isBossSession
+    ? `ครั้งที่ ${session.week_no} • ${modeLabel} (สูงสุด ${maxAttempts} รอบ)`
+    : `ครั้งที่ ${session.week_no} • ${modeLabel}`;
   els.rosterDurationLabel.innerHTML = `${icon('clock', 'w-3.5 h-3.5 text-slate-500')}<span>${escapeHtml(durText)}</span>`;
-  els.rosterProgressLabel.innerHTML = `${icon('checkCircle', 'w-3.5 h-3.5')}<span>ส่งแล้ว ${completedTotal} / ${students.length} คน</span>`;
+  els.rosterProgressLabel.innerHTML = isBossSession
+    ? `${icon('swords', 'w-3.5 h-3.5')}<span>เล่นแล้ว ${playedBossTotal} / ${students.length} คน (ครบ ${completedTotal} คน)</span>`
+    : `${icon('checkCircle', 'w-3.5 h-3.5')}<span>ส่งแล้ว ${completedTotal} / ${students.length} คน</span>`;
   els.rosterStageTitle.textContent = stageMeta.title;
 
   const shift1Meta = getShiftGroupMeta(students, 1);
   const shift2Meta = getShiftGroupMeta(students, 2);
 
-  const s1Done = shift1Meta.list.filter((s) => s.has_completed).length;
-  const s2Done = shift2Meta.list.filter((s) => s.has_completed).length;
+  const s1Done = shift1Meta.list.filter(isStudentDone).length;
+  const s2Done = shift2Meta.list.filter(isStudentDone).length;
   els.shift1Title.textContent = shift1Meta.title;
   els.shift2Title.textContent = shift2Meta.title;
   els.shift1Count.textContent = `${s1Done}/${shift1Meta.count} คน`;
@@ -540,7 +734,55 @@ function renderRoster() {
       const btn = document.createElement('button');
       btn.type = 'button';
 
-      if (student.has_completed) {
+      if (isBossSession) {
+        const attempts = getStudentBossAttempts(student);
+        const attemptsUsed = getStudentBossAttemptsUsed(student);
+        const isFullyDone = attemptsUsed >= maxAttempts;
+        const iconsHtml = renderBossAttemptIconsInline(attempts);
+        const sessionPrevDefeated = attempts.reduce((sum, a) => sum + (Number(a.bosses_defeated) || 0), 0);
+        const cumulativeDefeated = Math.max(Number(student.total_bosses_defeated) || 0, sessionPrevDefeated);
+        const progressBossPill =
+          cumulativeDefeated > 0
+            ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-bold">ถึงตัวที่ ${cumulativeDefeated + 1}</span>`
+            : '';
+        const iconStripWrap =
+          iconsHtml || progressBossPill
+            ? `<span class="inline-flex items-center flex-wrap gap-1 ml-1.5 align-middle">${iconsHtml}${progressBossPill}</span>`
+            : '';
+
+        if (isFullyDone) {
+          btn.disabled = true;
+          btn.className = 'w-full text-left py-2.5 px-3.5 rounded-xl border border-slate-200 bg-slate-100 text-slate-500 cursor-not-allowed flex items-center justify-between gap-3';
+          btn.innerHTML = `
+            <div class="flex items-center gap-3 flex-1 min-w-0">
+              <span class="w-8 h-8 rounded-lg bg-slate-200 text-slate-500 font-bold text-sm flex items-center justify-center shrink-0">${escapeHtml(student.student_no)}</span>
+              <span class="font-semibold text-sm md:text-base whitespace-normal break-words text-left leading-snug">
+                <span>${escapeHtml(student.full_name)}</span>${iconStripWrap}
+              </span>
+            </div>
+            <span class="shrink-0 inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700">${icon('check', 'w-3.5 h-3.5')}<span>ครบ ${attemptsUsed}/${maxAttempts}</span></span>
+          `;
+        } else {
+          const counterCls =
+            attemptsUsed > 0
+              ? 'bg-amber-100 text-amber-800 border border-amber-200'
+              : 'bg-slate-100 text-slate-600 border border-slate-200';
+          btn.className = 'w-full text-left py-2.5 px-3.5 rounded-xl border-2 border-slate-200 bg-white hover:border-indigo-500 hover:bg-indigo-50/50 active:scale-[0.99] transition flex items-center justify-between gap-3 shadow-2xs';
+          btn.innerHTML = `
+            <div class="flex items-center gap-3 flex-1 min-w-0">
+              <span class="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 font-extrabold text-sm flex items-center justify-center shrink-0">${escapeHtml(student.student_no)}</span>
+              <span class="font-bold text-slate-800 text-sm md:text-base whitespace-normal break-words text-left leading-snug">
+                <span>${escapeHtml(student.full_name)}</span>${iconStripWrap}
+              </span>
+            </div>
+            <div class="shrink-0 inline-flex items-center gap-1.5">
+              <span class="text-xs font-extrabold px-2 py-0.5 rounded-full ${counterCls}">${attemptsUsed}/${maxAttempts} รอบ</span>
+              <span class="text-indigo-500">${icon('chevronRight', 'w-5 h-5')}</span>
+            </div>
+          `;
+          btn.addEventListener('click', () => openConfirmStudentModal(student));
+        }
+      } else if (student.has_completed) {
         btn.disabled = true;
         btn.className = 'w-full text-left py-2.5 px-3.5 rounded-xl border border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed flex items-center justify-between gap-3';
         btn.innerHTML = `
@@ -576,6 +818,24 @@ function openConfirmStudentModal(student) {
   els.confirmStudentNo.textContent = String(student.student_no);
   els.confirmStudentName.textContent = `ยืนยันตัวตน: เลขที่ ${student.student_no} — ${student.full_name}`;
   els.confirmStudentShift.textContent = `ผลัดที่ ${shiftNo} • เครื่อง ${getDeviceTag()}`;
+
+  if (els.confirmWarningText) {
+    if (state.session?.mode === 'BOSS_BATTLE') {
+      const maxAttempts = Number(state.session.max_attempts) || 2;
+      const bossPlan = computeBossTargetHp(student, state.session);
+      if (bossPlan.isCarryoverHp) {
+        els.confirmWarningText.textContent = `โหมดตีบอส รอบที่ ${bossPlan.attemptNumber}/${maxAttempts} (รอบแก้มือ • ต่อเลือดเดิม!) — เหลือเลือดบอสตัวเดิมเพียง ${bossPlan.startingHp} / ${bossPlan.targetHp} HP (ตีแตกแล้วบอสตัวต่อไปจะโผล่ทันที!)`;
+      } else if (bossPlan.isRematch) {
+        els.confirmWarningText.textContent = `โหมดตีบอส รอบที่ ${bossPlan.attemptNumber}/${maxAttempts} (รอบแก้มือ) — เป้าหมายพิชิตบอสตัวละ ${bossPlan.targetHp} ตัวอักษร (ครบ 10 คอมโบออกท่าไม้ตาย +5 DMG อัตโนมัติ!)`;
+      } else {
+        const tag = bossPlan.isAdaptiveScale ? ' (ท้าทายรอบ 2!)' : '';
+        els.confirmWarningText.textContent = `โหมดตีบอส รอบที่ ${bossPlan.attemptNumber}/${maxAttempts}${tag} — เป้าหมายพิชิตบอสตัวละ ${bossPlan.targetHp} ตัวอักษร (ครบ 10 คอมโบออกท่าไม้ตาย +5 DMG อัตโนมัติ!)`;
+      }
+    } else {
+      els.confirmWarningText.textContent = 'ตรวจสอบชื่อให้ถูกต้อง! เมื่อเล่นจบแล้วจะไม่สามารถเข้าชื่อเดิมซ้ำในรอบนี้ได้';
+    }
+  }
+
   els.confirmModal.classList.remove('hidden');
   els.confirmStartBtn.focus();
 }
@@ -922,7 +1182,9 @@ function renderTopCharGuideBar() {
   const isReadyForSpace = !hasError && state.typedChars.length === len;
   const firstMismatchIdx = hasError && leadingCorrect < len ? leadingCorrect : -1;
 
-  // Sliding window (max 15 tiles) for long Thai essay tokens (>16 chars) so bar never wraps onto 2 lines
+  // Sliding window for long Thai essay tokens so bar never wraps onto 2 lines (narrower inside Bento col-span-8)
+  const maxTiles = state.isBossMode ? 11 : 15;
+  const maxBeforeSlice = state.isBossMode ? 12 : 16;
   const cursorIdx = hasError
     ? (firstMismatchIdx >= 0 ? firstMismatchIdx : Math.max(0, len - 1))
     : isReadyForSpace
@@ -931,9 +1193,9 @@ function renderTopCharGuideBar() {
 
   let start = 0;
   let end = len;
-  if (len > 16) {
-    start = Math.max(0, Math.min(cursorIdx - 5, len - 15));
-    end = Math.min(len, start + 15);
+  if (len > maxBeforeSlice) {
+    start = Math.max(0, Math.min(cursorIdx - Math.floor(maxTiles / 3), len - maxTiles));
+    end = Math.min(len, start + maxTiles);
   }
 
   const parts = [];
@@ -1174,6 +1436,512 @@ function clearSpaceBlockedHint() {
   state.spaceBlockedReason = null;
 }
 
+function applyBentoBossLayout(isBossMode) {
+  document.body.classList.toggle('boss-mode-active', isBossMode);
+  screens.game?.classList.toggle('bento-boss-screen', isBossMode);
+  els.bossBentoCard?.classList.toggle('hidden', !isBossMode);
+  els.hudBossRoundPill?.classList.toggle('hidden', !isBossMode);
+  els.hudBossDefeatedPill?.classList.toggle('hidden', !isBossMode);
+
+  if (els.gameBentoMiddle) {
+    els.gameBentoMiddle.className = isBossMode
+      ? 'flex-1 min-h-0 w-full grid grid-cols-12 gap-3 items-stretch'
+      : 'flex-1 min-h-0 flex flex-col items-center justify-center w-full';
+  }
+  if (els.typingBentoCol) {
+    els.typingBentoCol.className = isBossMode
+      ? 'col-span-8 flex flex-col items-center justify-center min-w-0 h-full'
+      : 'w-full flex flex-col items-center justify-center min-w-0';
+  }
+}
+
+function renderKruPaeCaneMeter() {
+  if (!els.kruPaeCaneMeter || !els.kruPaeCanePips) return;
+  const isKruPae = state.isBossMode && state.currentBossMeta?.id === 'kru_pae';
+  els.kruPaeCaneMeter.classList.toggle('hidden', !isKruPae);
+  if (!isKruPae) return;
+
+  const strikes = Math.max(0, Math.min(5, state.kruPaeErrorStrikes));
+  const pips = els.kruPaeCanePips.children;
+  for (let i = 0; i < pips.length; i += 1) {
+    pips[i].className = i < strikes ? 'kru-pip kru-pip-filled' : 'kru-pip';
+  }
+}
+
+function triggerKruPaeWhack(reason) {
+  if (!state.isBossMode || state.currentBossMeta?.id !== 'kru_pae') return;
+  soundEngine.playCaneWhack();
+
+  // 1) Lunge animation on ครูเป้'s sprite
+  if (els.bossSpriteWrap) {
+    els.bossSpriteWrap.classList.remove('boss-hit-flash', 'kru-pae-whack-lunge');
+    void els.bossSpriteWrap.offsetWidth;
+    els.bossSpriteWrap.classList.add('kru-pae-whack-lunge');
+    clearTimeout(state.bossHitTimer);
+    state.bossHitTimer = setTimeout(() => {
+      els.bossSpriteWrap?.classList.remove('kru-pae-whack-lunge');
+    }, 540);
+  }
+
+  // 2) Left Bento Card recoil shake + amber/red border flash
+  if (els.bossBentoCard) {
+    els.bossBentoCard.classList.remove('boss-card-whack-shake');
+    void els.bossBentoCard.offsetWidth;
+    els.bossBentoCard.classList.add('boss-card-whack-shake');
+    clearTimeout(state.kruPaeWhackTimer);
+    state.kruPaeWhackTimer = setTimeout(() => {
+      els.bossBentoCard?.classList.remove('boss-card-whack-shake');
+    }, 480);
+  }
+
+  // 3) Dramatic Rattan Cane Slash Arc + Comic Impact Starburst (pointer-events-none inside Left Bento Arena)
+  const slash = document.createElement('div');
+  slash.className = 'boss-vfx-cane-slash';
+  slash.innerHTML = `
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 140" class="w-full h-full" aria-hidden="true">
+      <path d="M164 14 Q98 62 18 118" fill="none" stroke="#f59e0b" stroke-width="14" stroke-linecap="round" opacity="0.5"/>
+      <path d="M164 14 Q98 62 18 118" fill="none" stroke="#b45309" stroke-width="7" stroke-linecap="round"/>
+      <path d="M160 18 Q98 62 24 114" fill="none" stroke="#fef08a" stroke-width="2.8" stroke-linecap="round"/>
+      <polygon points="58,64 68,80 86,74 74,90 88,104 68,100 60,118 52,100 32,104 46,90 34,74 52,80" fill="#ef4444" stroke="#fef08a" stroke-width="3"/>
+      <polygon points="58,74 64,84 74,82 67,90 74,98 63,96 58,106 53,96 42,98 49,90 42,82 52,84" fill="#fef08a"/>
+    </svg>
+  `;
+  spawnBossVfxNode(slash, 560);
+
+  // 4) Bold Comic Thai Callout Badge
+  const callout = document.createElement('div');
+  callout.className = 'boss-vfx-whack-callout';
+  callout.textContent =
+    reason === 'WRONG_LANG' ? 'เพียะ! ลืมเปลี่ยนภาษา!' : 'เพียะ! พิมพ์ผิดครบ 5 ตัว!';
+  spawnBossVfxNode(callout, 880);
+}
+
+function mountPixelBoss(boss) {
+  if (!boss || !els.bossBentoCard || !els.bossSpriteWrap) return;
+  const isGoldTier = Number(boss.tier) >= 2;
+  const prevBossId = state.currentBossMeta?.id || null;
+  state.currentBossMeta = boss;
+
+  // Reset ครูเป้'s error strikes whenever spawning into or out of ครูเป้
+  if (boss.id !== prevBossId) {
+    state.kruPaeErrorStrikes = 0;
+  }
+
+  els.bossBentoCard.style.setProperty(
+    '--boss-glow',
+    isGoldTier && !boss.isSecretBoss ? 'rgba(250, 204, 21, 0.42)' : boss.glowColor
+  );
+  els.bossBentoCard.classList.toggle('boss-tier-gold', isGoldTier);
+  els.bossBentoCard.classList.toggle('boss-aura-celestial', boss.auraVariant === 'celestial');
+  els.bossBentoCard.classList.toggle('boss-aura-hellfire', boss.auraVariant === 'hellfire');
+  els.bossBentoCard.classList.toggle('boss-aura-secret', boss.auraVariant === 'secret' || boss.isSecretBoss);
+  els.bossBentoCard.classList.toggle('boss-has-cane-meter', boss.id === 'kru_pae');
+
+  if (els.bossSecretBadge) {
+    els.bossSecretBadge.classList.toggle('hidden', !boss.isSecretBoss);
+  }
+  if (els.bossMonsterName) {
+    els.bossMonsterName.textContent = boss.nameTh;
+  }
+  if (els.bossTierBadge) {
+    if (isGoldTier) {
+      els.bossTierBadge.innerHTML = `${icon('starFilled', 'w-3 h-3 text-amber-300')}<span>${boss.tier}</span>`;
+      els.bossTierBadge.classList.remove('hidden');
+    } else {
+      els.bossTierBadge.classList.add('hidden');
+      els.bossTierBadge.innerHTML = '';
+    }
+  }
+  if (els.bossTierHint) {
+    els.bossTierHint.textContent = isGoldTier ? `ระดับโหด Tier ${boss.tier}` : `${boss.bossIndex + 1}/${BOSS_ROSTER.length}`;
+  }
+  els.bossSpriteWrap.innerHTML = renderPixelBossSvg(boss.id);
+  state.currentBossId = `${boss.id}_T${boss.tier}`;
+  renderKruPaeCaneMeter();
+}
+
+function spawnBossVfxNode(node, durationMs) {
+  if (!els.bossVfxLayer) return;
+  while (els.bossVfxLayer.childElementCount >= 8) {
+    els.bossVfxLayer.firstElementChild?.remove();
+  }
+  els.bossVfxLayer.appendChild(node);
+  setTimeout(() => {
+    node.remove();
+  }, durationMs);
+}
+
+function triggerBossHitVfx(isCrit = false) {
+  if (!state.isBossMode) return;
+
+  if (els.bossSpriteWrap) {
+    els.bossSpriteWrap.classList.remove('boss-hit-flash');
+    void els.bossSpriteWrap.offsetWidth;
+    els.bossSpriteWrap.classList.add('boss-hit-flash');
+    clearTimeout(state.bossHitTimer);
+    state.bossHitTimer = setTimeout(() => {
+      els.bossSpriteWrap?.classList.remove('boss-hit-flash');
+    }, 155);
+  }
+
+  // Diagonal SVG Slash Arc across the monster
+  const slash = document.createElement('div');
+  slash.className = 'boss-vfx-slash';
+  const slashColor = isCrit ? '#facc15' : '#f8fafc';
+  const slashGlow = isCrit ? '#f97316' : '#38bdf8';
+  slash.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" class="w-full h-full" aria-hidden="true"><path d="M16 84 Q48 44 86 14" fill="none" stroke="${slashGlow}" stroke-width="10" stroke-linecap="round" opacity="0.55"/><path d="M16 84 Q48 44 86 14" fill="none" stroke="${slashColor}" stroke-width="4.5" stroke-linecap="round"/></svg>`;
+  spawnBossVfxNode(slash, 210);
+
+  // Floating Pixel Damage Number (-1 or -1 CRIT!)
+  const dmg = document.createElement('div');
+  const leftPct = 36 + Math.floor(Math.random() * 29);
+  dmg.className = isCrit
+    ? 'boss-vfx-dmg text-base md:text-lg text-amber-300'
+    : 'boss-vfx-dmg text-sm md:text-base text-white';
+  dmg.style.left = `${leftPct}%`;
+  dmg.textContent = isCrit ? '-1 CRIT!' : '-1';
+  spawnBossVfxNode(dmg, 580);
+}
+
+function triggerBossWordComboVfx() {
+  if (!state.isBossMode) return;
+
+  // Heavy golden cross-slash SVG + radial pixel sparks
+  const cross = document.createElement('div');
+  cross.className = 'boss-vfx-cross';
+  cross.innerHTML = `
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="w-full h-full" shape-rendering="crispEdges" aria-hidden="true">
+      <path d="M18 102 L102 18" stroke="#f59e0b" stroke-width="9" stroke-linecap="round" opacity="0.65"/>
+      <path d="M18 102 L102 18" stroke="#fef08a" stroke-width="4" stroke-linecap="round"/>
+      <path d="M22 22 L98 98" stroke="#f59e0b" stroke-width="9" stroke-linecap="round" opacity="0.65"/>
+      <path d="M22 22 L98 98" stroke="#fef08a" stroke-width="4" stroke-linecap="round"/>
+      <rect x="57" y="8" width="6" height="6" fill="#fde047"/>
+      <rect x="104" y="57" width="6" height="6" fill="#fb923c"/>
+      <rect x="57" y="106" width="6" height="6" fill="#fde047"/>
+      <rect x="10" y="57" width="6" height="6" fill="#fb923c"/>
+      <rect x="24" y="42" width="5" height="5" fill="#ffffff"/>
+      <rect x="90" y="76" width="5" height="5" fill="#ffffff"/>
+    </svg>
+  `;
+  spawnBossVfxNode(cross, 380);
+
+  const label = document.createElement('div');
+  label.className = 'boss-vfx-dmg text-base md:text-lg text-yellow-300';
+  label.style.left = '50%';
+  label.style.top = '32%';
+  label.textContent = 'COMBO!';
+  spawnBossVfxNode(label, 620);
+}
+
+function triggerBossBlockVfx() {
+  if (!state.isBossMode) return;
+
+  if (els.bossBentoCard) {
+    els.bossBentoCard.classList.remove('boss-shield-flash');
+    void els.bossBentoCard.offsetWidth;
+    els.bossBentoCard.classList.add('boss-shield-flash');
+    clearTimeout(state.bossShieldTimer);
+    state.bossShieldTimer = setTimeout(() => {
+      els.bossBentoCard?.classList.remove('boss-shield-flash');
+    }, 290);
+  }
+
+  const block = document.createElement('div');
+  block.className = 'boss-vfx-block';
+  block.innerHTML = `
+    <span class="w-12 h-12 rounded-2xl bg-rose-500/25 border border-purple-400/70 text-rose-300 flex items-center justify-center backdrop-blur-[1px] shadow-lg">${icon('shield', 'w-7 h-7')}</span>
+    <span class="px-2 py-0.5 rounded bg-slate-900/90 border border-rose-400/60 text-[10px] font-black tracking-widest text-rose-300">BLOCK</span>
+  `;
+  spawnBossVfxNode(block, 320);
+}
+
+function triggerBossDefeatVfx(nextBoss) {
+  if (!state.isBossMode) return;
+  soundEngine.playBossDefeat();
+
+  if (els.bossSpriteWrap) {
+    els.bossSpriteWrap.classList.remove('boss-hit-flash', 'boss-defeat-burst');
+    void els.bossSpriteWrap.offsetWidth;
+    els.bossSpriteWrap.classList.add('boss-defeat-burst');
+    clearTimeout(state.bossHitTimer);
+    state.bossHitTimer = setTimeout(() => {
+      els.bossSpriteWrap?.classList.remove('boss-defeat-burst');
+    }, 440);
+  }
+
+  // Pixel explosion spark burst + "KO! +1 ตัว" callout
+  const burst = document.createElement('div');
+  burst.className = 'boss-vfx-cross';
+  burst.innerHTML = `
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="w-full h-full" shape-rendering="crispEdges" aria-hidden="true">
+      <rect x="54" y="6" width="10" height="10" fill="#34d399"/>
+      <rect x="92" y="20" width="9" height="9" fill="#facc15"/>
+      <rect x="104" y="56" width="10" height="10" fill="#f97316"/>
+      <rect x="88" y="90" width="9" height="9" fill="#34d399"/>
+      <rect x="54" y="102" width="10" height="10" fill="#facc15"/>
+      <rect x="20" y="88" width="9" height="9" fill="#f97316"/>
+      <rect x="8" y="54" width="10" height="10" fill="#34d399"/>
+      <rect x="22" y="20" width="9" height="9" fill="#facc15"/>
+      <rect x="44" y="44" width="32" height="32" fill="#fef08a" opacity="0.45"/>
+    </svg>
+  `;
+  spawnBossVfxNode(burst, 430);
+
+  const ko = document.createElement('div');
+  ko.className = 'boss-vfx-dmg text-xl md:text-2xl text-emerald-300';
+  ko.style.left = '50%';
+  ko.style.top = '30%';
+  ko.textContent = 'KO! +1 ตัว';
+  spawnBossVfxNode(ko, 760);
+
+  clearTimeout(state.bossSwapTimer);
+  state.bossSwapTimer = setTimeout(() => {
+    if (!state.isPlaying || !state.isBossMode) return;
+    mountPixelBoss(nextBoss);
+  }, 180);
+}
+
+function renderBossUltimateBar() {
+  if (!state.isBossMode || !els.bossUltSegments || !els.bossUltCount) return;
+  const charge = Math.max(0, Math.min(10, state.ultimateCharge));
+  els.bossUltCount.textContent = `${charge}/10`;
+  els.bossUltCount.className =
+    charge >= 8
+      ? 'font-mono text-amber-300'
+      : charge >= 5
+        ? 'font-mono text-amber-200'
+        : 'font-mono text-cyan-200';
+
+  const segs = els.bossUltSegments.children;
+  for (let i = 0; i < segs.length; i += 1) {
+    let cls = 'boss-ult-seg';
+    if (i < charge) {
+      if (charge >= 8) cls += ' ult-fill-gold';
+      else if (charge >= 5) cls += ' ult-fill-amber';
+      else cls += ' ult-fill-cyan';
+    }
+    segs[i].className = cls;
+  }
+}
+
+function triggerBossUltimateVfx() {
+  if (!state.isBossMode) return;
+  soundEngine.playUltimateSkill();
+
+  // Stronger arena recoil + brief golden border glow on Left Bento Card
+  if (els.bossBentoCard) {
+    els.bossBentoCard.classList.remove('boss-ult-glow');
+    void els.bossBentoCard.offsetWidth;
+    els.bossBentoCard.classList.add('boss-ult-glow');
+    clearTimeout(state.bossUltGlowTimer);
+    state.bossUltGlowTimer = setTimeout(() => {
+      els.bossBentoCard?.classList.remove('boss-ult-glow');
+    }, 520);
+  }
+
+  if (els.bossSpriteWrap) {
+    els.bossSpriteWrap.classList.remove('boss-hit-flash');
+    void els.bossSpriteWrap.offsetWidth;
+    els.bossSpriteWrap.classList.add('boss-hit-flash');
+    clearTimeout(state.bossHitTimer);
+    state.bossHitTimer = setTimeout(() => {
+      els.bossSpriteWrap?.classList.remove('boss-hit-flash');
+    }, 220);
+  }
+
+  // Bold Golden/Cyan SVG Lightning Strike & Starburst Slash
+  const strike = document.createElement('div');
+  strike.className = 'boss-vfx-ultimate';
+  strike.innerHTML = `
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 120" class="w-full h-full" shape-rendering="crispEdges" aria-hidden="true">
+      <polygon points="84,4 36,64 68,64 52,116 106,52 74,52" fill="#22d3ee" opacity="0.45"/>
+      <polygon points="80,8 42,60 70,60 58,110 98,54 72,54" fill="#fde047"/>
+      <polygon points="77,16 50,58 70,58 63,98 90,56 72,56" fill="#ffffff"/>
+      <path d="M16 96 L124 20" stroke="#38bdf8" stroke-width="7" stroke-linecap="round" opacity="0.65"/>
+      <path d="M16 96 L124 20" stroke="#fef08a" stroke-width="3.5" stroke-linecap="round"/>
+      <rect x="22" y="24" width="7" height="7" fill="#38bdf8"/>
+      <rect x="112" y="84" width="7" height="7" fill="#fde047"/>
+      <rect x="108" y="22" width="6" height="6" fill="#ffffff"/>
+      <rect x="26" y="86" width="6" height="6" fill="#fde047"/>
+    </svg>
+  `;
+  spawnBossVfxNode(strike, 480);
+
+  // Prominent glowing gold floating callout "ท่าไม้ตาย! -5"
+  const callout = document.createElement('div');
+  callout.className = 'boss-vfx-ult-text text-xl md:text-2xl';
+  callout.textContent = 'ท่าไม้ตาย! -5';
+  spawnBossVfxNode(callout, 840);
+}
+
+function handleBossCorrectCharCharge() {
+  if (!state.isBossMode) return false;
+  state.ultimateCharge += 1;
+  if (state.ultimateCharge >= 10) {
+    state.bonusUltimateDamage += 5;
+    state.ultimatesTriggered += 1;
+    state.ultimateCharge = 0;
+    renderBossUltimateBar();
+    triggerBossUltimateVfx();
+    return true;
+  }
+  renderBossUltimateBar();
+  return false;
+}
+
+function handleBossWrongCharChargeBreak() {
+  if (!state.isBossMode) return;
+  const hadCharge = state.ultimateCharge > 0;
+  state.ultimateCharge = 0;
+  renderBossUltimateBar();
+  if (els.bossUltBarWrap && hadCharge) {
+    els.bossUltBarWrap.classList.remove('boss-ult-break');
+    void els.bossUltBarWrap.offsetWidth;
+    els.bossUltBarWrap.classList.add('boss-ult-break');
+    clearTimeout(state.bossUltBreakTimer);
+    state.bossUltBreakTimer = setTimeout(() => {
+      els.bossUltBarWrap?.classList.remove('boss-ult-break');
+    }, 300);
+  }
+
+  // Exclusive Secret Boss #15 ("ครูเป้") Trigger 1: Cane Whack every 5 wrong Thai keystrokes
+  if (state.currentBossMeta?.id === 'kru_pae') {
+    state.kruPaeErrorStrikes += 1;
+    if (state.kruPaeErrorStrikes >= 5) {
+      state.kruPaeErrorStrikes = 0;
+      renderKruPaeCaneMeter();
+      triggerKruPaeWhack('ERROR_5');
+    } else {
+      renderKruPaeCaneMeter();
+    }
+  }
+}
+
+function updateBossArenaUI(isInitial = false) {
+  if (!state.isBossMode || !els.bossBentoCard) return;
+  const { correctChars } = getLiveScoringCounts();
+  // Monotonic peak damage ensures Backspace never heals the boss
+  const currentTotalDamage = correctChars + state.bonusUltimateDamage;
+  if (isInitial) {
+    state.bossPeakDamage = 0;
+  } else {
+    state.bossPeakDamage = Math.max(state.bossPeakDamage, currentTotalDamage);
+  }
+
+  const targetHp = Math.max(1, state.bossTargetHp);
+  const startingHp = Math.max(1, state.bossStartingHp);
+  const { roundBossesDefeated, currentHp: remainingHp } = computeBossBattleProgress(
+    state.bossPeakDamage,
+    startingHp,
+    targetHp
+  );
+  const globalIndex = state.bossPrevTotalDefeated + roundBossesDefeated;
+  const activeBoss = getBossByGlobalIndex(globalIndex);
+  const hpPct = Math.max(0, Math.min(100, (remainingHp / targetHp) * 100));
+
+  if (els.bossWavePill) {
+    if (activeBoss.tier > 1) {
+      els.bossWavePill.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-black tracking-wide bg-amber-400/25 border border-amber-300/60 text-amber-200';
+      els.bossWavePill.innerHTML = `<span>ตัวที่ ${activeBoss.bossNumber} •</span>${icon('starFilled', 'w-3 h-3 text-amber-300')}<span>${activeBoss.tier}</span>`;
+    } else {
+      els.bossWavePill.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-black tracking-wide bg-indigo-500/35 border border-indigo-400/50 text-indigo-100';
+      els.bossWavePill.textContent = `ตัวที่ ${activeBoss.bossNumber}`;
+    }
+  }
+  if (els.hudBossRoundPill) {
+    els.hudBossRoundPill.textContent = `รอบ ${state.bossAttemptNumber}/${state.bossMaxAttempts}`;
+  }
+  if (els.hudBossDefeatedPill) {
+    els.hudBossDefeatedPill.innerHTML = `${icon('flagVictory', 'w-4 h-4 text-emerald-600')}<span>รอบนี้แตก: ${roundBossesDefeated} ตัว</span><span class="text-emerald-300">•</span><span class="text-indigo-700">สะสมทั้งหมด: ${globalIndex} ตัว</span>`;
+  }
+
+  if (state.bossIsCarryoverHp) {
+    els.bossAdaptiveBadge.textContent = 'รอบแก้มือ • ต่อเลือดเดิม';
+    els.bossAdaptiveBadge.classList.remove('hidden');
+  } else if (state.bossIsRematch) {
+    els.bossAdaptiveBadge.textContent = 'รอบแก้มือ';
+    els.bossAdaptiveBadge.classList.remove('hidden');
+  } else if (state.bossIsAdaptiveScale) {
+    els.bossAdaptiveBadge.textContent = 'ท้าทายรอบ 2';
+    els.bossAdaptiveBadge.classList.remove('hidden');
+  } else {
+    els.bossAdaptiveBadge.classList.add('hidden');
+  }
+
+  els.bossDefeatedCounter.innerHTML = `${icon('flagVictory', 'w-3.5 h-3.5')}<span>รอบนี้แตก: ${roundBossesDefeated} ตัว</span>`;
+  if (els.bossTotalCounter) {
+    els.bossTotalCounter.innerHTML = `${icon('trophy', 'w-3.5 h-3.5 text-amber-300')}<span>สะสมทั้งหมด: ${globalIndex} ตัว</span>`;
+  }
+  els.bossHpFill.style.width = `${hpPct.toFixed(1)}%`;
+
+  // Glowing segmented bar transitioning emerald -> amber -> rose as HP drops
+  if (hpPct > 55) {
+    els.bossHpFill.className = 'boss-hp-fill bg-gradient-to-r from-emerald-500 to-emerald-400';
+    els.bossHpFill.style.boxShadow = '0 0 12px rgba(16, 185, 129, 0.6)';
+  } else if (hpPct > 25) {
+    els.bossHpFill.className = 'boss-hp-fill bg-gradient-to-r from-amber-500 to-yellow-400';
+    els.bossHpFill.style.boxShadow = '0 0 12px rgba(245, 158, 11, 0.65)';
+  } else {
+    els.bossHpFill.className = 'boss-hp-fill bg-gradient-to-r from-rose-600 to-rose-400';
+    els.bossHpFill.style.boxShadow = '0 0 14px rgba(244, 63, 94, 0.75)';
+  }
+
+  els.bossHpText.textContent = `HP: ${remainingHp} / ${targetHp}`;
+  els.bossDamageVal.innerHTML = `${icon('swords', 'w-3.5 h-3.5 text-amber-400')}<span>${state.bossPeakDamage}</span>`;
+
+  if (isInitial) {
+    renderBossUltimateBar();
+    mountPixelBoss(activeBoss);
+  } else if (roundBossesDefeated > state.bossDefeatedCount) {
+    state.bossDefeatedCount = roundBossesDefeated;
+    triggerBossDefeatVfx(activeBoss);
+  }
+}
+
+function updatePracticeSelfRaceUI(liveNetWpm = 0) {
+  if (!els.practiceSelfRaceBar) return;
+  const student = state.selectedStudent;
+  const isPracticeWithPrev =
+    state.session?.mode === 'PRACTICE' &&
+    student &&
+    student.last_net_wpm !== null &&
+    student.last_net_wpm !== undefined &&
+    Number.isFinite(Number(student.last_net_wpm));
+
+  if (!isPracticeWithPrev) {
+    els.practiceSelfRaceBar.classList.add('hidden');
+    return;
+  }
+
+  const lastWpm = Number(student.last_net_wpm);
+  const bestWpm =
+    student.best_net_wpm !== null && student.best_net_wpm !== undefined && Number.isFinite(Number(student.best_net_wpm))
+      ? Math.max(Number(student.best_net_wpm), lastWpm)
+      : lastWpm;
+
+  els.practiceSelfRaceBar.classList.remove('hidden');
+  els.selfRacePrevLabel.textContent = `ครั้งก่อน: ${formatNumber(lastWpm, 2)} WPM`;
+  els.selfRaceBestLabel.textContent = `สถิติสูงสุด: ${formatNumber(bestWpm, 2)} WPM`;
+
+  const denom = Math.max(bestWpm, lastWpm, 1);
+  const pct = Math.max(0, Math.min(100, (liveNetWpm / denom) * 100));
+  els.selfRaceFill.style.width = `${pct.toFixed(1)}%`;
+
+  if (state.timerStarted && bestWpm > 0 && liveNetWpm > bestWpm) {
+    els.selfRaceFill.className = 'h-full bg-gradient-to-r from-emerald-500 to-amber-400 rounded-full transition-all duration-200';
+    els.selfRaceStatusPill.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300 whitespace-nowrap shrink-0';
+    els.selfRaceStatusPill.innerHTML = `${icon('trophy', 'w-3.5 h-3.5 text-amber-500')}<span>นำสถิติเดิม! (สถิติใหม่)</span>`;
+  } else if (state.timerStarted && liveNetWpm > lastWpm) {
+    els.selfRaceFill.className = 'h-full bg-emerald-500 rounded-full transition-all duration-200';
+    els.selfRaceStatusPill.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-700 whitespace-nowrap shrink-0';
+    els.selfRaceStatusPill.innerHTML = `${icon('sparkles', 'w-3.5 h-3.5')}<span>นำสถิติเดิม!</span>`;
+  } else {
+    els.selfRaceFill.className = 'h-full bg-blue-500 rounded-full transition-all duration-200';
+    els.selfRaceStatusPill.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 whitespace-nowrap shrink-0';
+    els.selfRaceStatusPill.textContent = state.timerStarted ? 'ไล่ตามสถิติเดิม' : 'พร้อมแข่งกับสถิติเดิม';
+  }
+}
+
 function startGameplay(student) {
   state.selectedStudent = student;
   els.confirmModal.classList.add('hidden');
@@ -1190,6 +1958,27 @@ function startGameplay(student) {
   const typingStyle = getEffectiveTypingStyle(session);
   const isOrderedPassage = getEffectiveIsOrderedPassage(session);
   const guideMode = getEffectiveGuideMode(session);
+  const isBossMode = session.mode === 'BOSS_BATTLE';
+
+  state.isBossMode = isBossMode;
+  clearTimeout(state.bossSwapTimer);
+  clearTimeout(state.bossHitTimer);
+  clearTimeout(state.bossShieldTimer);
+  clearTimeout(state.bossUltBreakTimer);
+  clearTimeout(state.bossUltGlowTimer);
+  clearTimeout(state.kruPaeWhackTimer);
+  els.bossBentoCard?.classList.remove(
+    'boss-ult-glow',
+    'boss-card-whack-shake',
+    'boss-aura-celestial',
+    'boss-aura-hellfire',
+    'boss-aura-secret',
+    'boss-tier-gold',
+    'boss-has-cane-meter'
+  );
+  els.bossUltBarWrap?.classList.remove('boss-ult-break');
+  if (els.bossVfxLayer) els.bossVfxLayer.innerHTML = '';
+  applyBentoBossLayout(isBossMode);
 
   state.typingStyle = typingStyle;
   state.isOrderedPassage = isOrderedPassage;
@@ -1198,6 +1987,36 @@ function startGameplay(student) {
     : [];
   state.guideMode = guideMode;
   state.keyboard.setGuideMode(guideMode);
+
+  // Initialize Boss Arena parameters, Approach B Checkpoint HP & Ultimate Charge (strictly isolated to BOSS_BATTLE)
+  state.ultimateCharge = 0;
+  state.bonusUltimateDamage = 0;
+  state.ultimatesTriggered = 0;
+  state.kruPaeErrorStrikes = 0;
+  state.currentBossMeta = null;
+
+  if (isBossMode) {
+    const bossPlan = computeBossTargetHp(student, session);
+    const sessionPrevDefeated = (student.boss_attempts || []).reduce(
+      (sum, a) => sum + (Number(a.bosses_defeated) || 0),
+      0
+    );
+    const previousTotalDefeated = isDemoMode
+      ? state.demoBossPreviewOffset
+      : Math.max(Number(student.total_bosses_defeated) || 0, sessionPrevDefeated);
+
+    state.bossTargetHp = bossPlan.targetHp;
+    state.bossStartingHp = bossPlan.startingHp;
+    state.bossAttemptNumber = bossPlan.attemptNumber;
+    state.bossMaxAttempts = Number(session.max_attempts) || 2;
+    state.bossIsRematch = bossPlan.isRematch;
+    state.bossIsCarryoverHp = bossPlan.isCarryoverHp;
+    state.bossIsAdaptiveScale = bossPlan.isAdaptiveScale;
+    state.bossPrevTotalDefeated = previousTotalDefeated;
+    state.bossDefeatedCount = 0;
+    state.bossPeakDamage = 0;
+    state.currentBossId = null;
+  }
 
   state.isPlaying = true;
   state.timerStarted = false;
@@ -1261,6 +2080,10 @@ function startGameplay(student) {
   els.hudAcc.textContent = '100%';
   els.hudCombo.innerHTML = `<span>0</span>${icon('flame', 'w-4 h-4 text-orange-500')}`;
   updateMuteButtonUI();
+  updatePracticeSelfRaceUI(0);
+  if (isBossMode) {
+    updateBossArenaUI(true);
+  }
 
   // Guide mode badge & warning reset
   els.langWarningBanner.classList.add('hidden');
@@ -1319,6 +2142,9 @@ function startGameplay(student) {
 }
 
 function updateLiveMetricsUI() {
+  if (state.isBossMode) {
+    updateBossArenaUI(false);
+  }
   if (!state.timerStarted) return;
   const elapsedSec = Math.max(1, (performance.now() - state.startedAtMs) / 1000);
   const durationMin = Math.max(elapsedSec / 60, 1 / 60);
@@ -1329,6 +2155,9 @@ function updateLiveMetricsUI() {
   els.hudWpm.textContent = String(Math.round(netWpm));
   els.hudAcc.textContent = `${Math.round(acc)}%`;
   els.hudCombo.innerHTML = `<span>${state.currentCombo}</span>${icon('flame', 'w-4 h-4 text-orange-500')}`;
+  if (state.session?.mode === 'PRACTICE') {
+    updatePracticeSelfRaceUI(netWpm);
+  }
 }
 
 function startCountdownTimer() {
@@ -1376,7 +2205,9 @@ function restoreGuideBadgeIfNeeded() {
     els.langWarningBanner.classList.contains('hidden') &&
     els.capsWarningBanner.classList.contains('hidden') &&
     state.session &&
-    (state.session.mode !== 'PRACTICE' || getEffectiveGuideMode(state.session) === 'ON_ERROR')
+    (state.session.mode === 'PRETEST' ||
+      state.session.mode === 'POSTTEST' ||
+      getEffectiveGuideMode(state.session) === 'ON_ERROR')
   ) {
     els.guideModeBadge.classList.remove('hidden');
   }
@@ -1384,7 +2215,13 @@ function restoreGuideBadgeIfNeeded() {
 
 function triggerLanguageWarning() {
   state.engLangWarnings += 1;
-  soundEngine.playError();
+
+  // Exclusive Secret Boss #15 ("ครูเป้") Trigger 2: Instant Cane Whack on English key (NO accuracy/combo penalty!)
+  if (state.isBossMode && state.currentBossMeta?.id === 'kru_pae') {
+    triggerKruPaeWhack('WRONG_LANG');
+  } else {
+    soundEngine.playError();
+  }
 
   els.guideModeBadge.classList.add('hidden');
   els.capsWarningBanner.classList.add('hidden');
@@ -1594,10 +2431,15 @@ function handleSingleWordKeydown(event, capsLockOn) {
     }
     state.hasErrorOnChar = false;
     state.keyboard.flashKeyPress(event.code, true);
+    if (state.isBossMode) {
+      const castUlt = handleBossCorrectCharCharge();
+      if (!castUlt) triggerBossHitVfx(state.currentCombo >= 5);
+    }
 
     state.charIndex += 1;
     if (state.charIndex >= state.currentChars.length) {
       soundEngine.playWordComplete();
+      if (state.isBossMode) triggerBossWordComboVfx();
       advanceSingleWord();
     } else {
       soundEngine.playCorrect();
@@ -1613,6 +2455,10 @@ function handleSingleWordKeydown(event, capsLockOn) {
 
     state.keyboard.flashKeyPress(event.code, false);
     soundEngine.playError();
+    if (state.isBossMode) {
+      handleBossWrongCharChargeBreak();
+      triggerBossBlockVfx();
+    }
     renderSingleWordZone();
     triggerSingleWordCardShake();
   }
@@ -1644,9 +2490,13 @@ function handleMultiWordKeydown(event, capsLockOn) {
     state.typedChars.pop();
     state.backspaceCount += 1;
 
-    // Prevent combo farming by deleting & re-typing already-correct characters
+    // Prevent combo/ultimate farming by deleting & re-typing already-correct characters (deleting typos never resets charge!)
     if (removedIdx < prevCorrectPrefix) {
       state.currentCombo = Math.max(0, state.currentCombo - 1);
+      if (state.isBossMode) {
+        state.ultimateCharge = Math.max(0, state.ultimateCharge - 1);
+        renderBossUltimateBar();
+      }
     }
 
     clearSpaceBlockedHint();
@@ -1690,6 +2540,7 @@ function handleMultiWordKeydown(event, capsLockOn) {
 
       ensureUpcomingWords();
       soundEngine.playWordComplete();
+      if (state.isBossMode) triggerBossWordComboVfx();
       state.keyboard.flashKeyPress('Space', true);
 
       renderActiveWord();
@@ -1803,6 +2654,10 @@ function handleMultiWordKeydown(event, capsLockOn) {
   // Enforce +3 overflow cap past expected word length
   if (state.typedChars.length >= expectedChars.length + MAX_OVERFLOW_CHARS) {
     soundEngine.playError();
+    if (state.isBossMode) {
+      handleBossWrongCharChargeBreak();
+      triggerBossBlockVfx();
+    }
     state.keyboard.flashKeyPress(event.code, false);
     triggerActiveWordShake();
     renderHelperStrip();
@@ -1827,6 +2682,10 @@ function handleMultiWordKeydown(event, capsLockOn) {
     }
     state.onErrorGuideActive = false;
     soundEngine.playCorrect();
+    if (state.isBossMode) {
+      const castUlt = handleBossCorrectCharCharge();
+      if (!castUlt) triggerBossHitVfx(state.currentCombo >= 5);
+    }
     state.keyboard.flashKeyPress(event.code, true);
   } else {
     state.currentCombo = 0;
@@ -1837,6 +2696,10 @@ function handleMultiWordKeydown(event, capsLockOn) {
       state.weakKeys[targetWeakChar] = (state.weakKeys[targetWeakChar] || 0) + 1;
     }
     soundEngine.playError();
+    if (state.isBossMode) {
+      handleBossWrongCharChargeBreak();
+      triggerBossBlockVfx();
+    }
     state.keyboard.flashKeyPress(event.code, false);
   }
 
@@ -1995,6 +2858,126 @@ function buildSubmissionPayload(actualDurationSec) {
   };
 }
 
+function buildBossSubmissionPayload(actualDurationSec) {
+  const rawDuration = Math.max(1, Math.round(actualDurationSec));
+  const durationActualSec = isDemoMode
+    ? rawDuration
+    : Math.max(1, Math.min(state.session.duration_sec, rawDuration));
+  const durationMin = Math.max(durationActualSec / 60, 1 / 60);
+  const { correctChars, totalKeystrokes } = getLiveScoringCounts();
+
+  // STRICT STAT ISOLATION:
+  // - net_wpm & accuracy_pct use ONLY real correctChars & totalKeystrokes (NEVER bonusUltimateDamage!)
+  // - Boss HP reduction, roundBossesDefeated & p_damage_dealt use monotonic bossPeakDamage (includes bonusUltimateDamage)
+  const targetHp = Math.max(25, state.bossTargetHp);
+  const startingHp = Math.max(1, state.bossStartingHp);
+  const totalBossDamage = Math.max(state.bossPeakDamage, correctChars + state.bonusUltimateDamage);
+  state.bossPeakDamage = totalBossDamage;
+
+  const { roundBossesDefeated } = computeBossBattleProgress(totalBossDamage, startingHp, targetHp);
+  const isCleared = roundBossesDefeated >= 1;
+  const netWpmRaw = (correctChars / 5) / durationMin;
+  const accuracyPctRaw = totalKeystrokes > 0 ? (correctChars / totalKeystrokes) * 100 : 0;
+  const shiftNo = resolveStudentShift(state.selectedStudent, state.students.length);
+
+  return {
+    p_pin: state.pin,
+    p_log_id: generateUUID(),
+    p_student_id: state.selectedStudent.student_id,
+    p_shift_no: shiftNo,
+    p_duration_actual_sec: durationActualSec,
+    p_target_hp: targetHp,
+    p_damage_dealt: totalBossDamage,
+    p_bosses_defeated: roundBossesDefeated,
+    p_is_cleared: isCleared,
+    p_net_wpm: roundTo(netWpmRaw, 2),
+    p_accuracy_pct: roundTo(accuracyPctRaw, 2),
+    p_max_combo: state.maxCombo,
+    p_device_tag: getDeviceTag(),
+  };
+}
+
+function applyOptimisticBossAttempt(payload, confirmedAttemptNo = null) {
+  if (!payload || !state.session) return;
+  const attemptNo = Number(confirmedAttemptNo) || state.bossAttemptNumber || 1;
+  const newAttempt = {
+    attempt_no: attemptNo,
+    target_hp: Number(payload.p_target_hp) || state.bossTargetHp,
+    damage_dealt: Number(payload.p_damage_dealt) || 0,
+    bosses_defeated: Number(payload.p_bosses_defeated) || 0,
+    is_cleared: Boolean(payload.p_is_cleared),
+    net_wpm: Number(payload.p_net_wpm) || 0,
+  };
+
+  state.lastConfirmedBossAttempt = {
+    sessionId: state.session.session_id,
+    studentId: payload.p_student_id,
+    attempt: newAttempt,
+  };
+
+  const targetStudent = state.students.find((s) => s.student_id === payload.p_student_id);
+  if (targetStudent) {
+    const existing = Array.isArray(targetStudent.boss_attempts) ? [...targetStudent.boss_attempts] : [];
+    if (!existing.some((a) => Number(a.attempt_no) === attemptNo)) {
+      existing.push(newAttempt);
+      existing.sort((a, b) => Number(a.attempt_no) - Number(b.attempt_no));
+      targetStudent.boss_attempts = existing;
+      targetStudent.attempts_used = Math.max(Number(targetStudent.attempts_used) || 0, existing.length);
+      targetStudent.total_bosses_defeated =
+        Math.max(Number(targetStudent.total_bosses_defeated) || 0, state.bossPrevTotalDefeated) +
+        newAttempt.bosses_defeated;
+    }
+  }
+}
+
+async function submitBossWithRetries(payload, maxAttempts = 3) {
+  els.summaryRetryBtn.classList.add('hidden');
+  setSaveStatusBanner('loading', 'loader', 'กำลังบันทึกผลการตีบอสเข้าสู่ระบบ...');
+
+  let lastResult = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const result = await submitSingleBossPayload(payload);
+      lastResult = result;
+
+      if (result.ok) {
+        removePendingBossLog(payload.p_log_id);
+        applyOptimisticBossAttempt(payload, result.attemptNo);
+        if (result.permanentStatus === 'already_submitted') {
+          setSaveStatusBanner('warning', 'alertTriangle', 'บันทึกครบจำนวนรอบสูงสุดของห้องตีบอสนี้แล้ว');
+        } else {
+          setSaveStatusBanner('success', 'checkCircle', 'บันทึกผลการตีบอสสำเร็จ');
+        }
+        startAutoLogoutCountdown();
+        return;
+      }
+
+      if (!result.retryable) {
+        if (result.code === 'SESSION_CLOSED_OR_INVALID') {
+          setSaveStatusBanner('warning', 'alertTriangle', 'รอบตีบอสถูกปิดแล้ว (เก็บผลสำรองไว้ในเครื่องแล้ว — กดส่งใหม่ได้เมื่อครูเปิดรอบ)');
+          els.summaryRetryBtn.classList.remove('hidden');
+        } else {
+          removePendingBossLog(payload.p_log_id);
+          setSaveStatusBanner('error', 'xCircle', 'ไม่พบข้อมูลนักเรียนในระบบ กรุณาแจ้งคุณครู');
+        }
+        return;
+      }
+    } catch {
+      lastResult = { ok: false, retryable: true };
+    }
+
+    if (attempt < maxAttempts) {
+      setSaveStatusBanner('loading', 'loader', `สัญญาณขัดข้อง กำลังลองส่งผลตีบอสครั้งที่ ${attempt + 1}/${maxAttempts}...`);
+      await new Promise((resolve) => setTimeout(resolve, attempt * 1500));
+    }
+  }
+
+  if (!lastResult?.ok) {
+    setSaveStatusBanner('warning', 'alertTriangle', 'อินเทอร์เน็ตขัดข้อง — สำรองผลตีบอสไว้ในเครื่องแล้ว กรุณากดปุ่มส่งอีกครั้ง');
+    els.summaryRetryBtn.classList.remove('hidden');
+  }
+}
+
 function setSaveStatusBanner(variant, iconName, text) {
   const variants = {
     loading: 'bg-blue-50 text-blue-700 border-blue-200',
@@ -2084,12 +3067,43 @@ function startAutoLogoutCountdown() {
 async function returnToRosterAndRefresh() {
   stopAutoLogoutCountdown();
   els.returnRosterBtn.disabled = true;
-  els.returnRosterBtn.textContent = 'กำลังโหลดรายชื่อล่าสุด...';
+  els.returnRosterBtn.textContent = 'กำลังบันทึกและโหลดรายชื่อล่าสุด...';
+
+  // Wait for any in-flight submit_boss_log / submit_typing_log before refreshing roster so Round 2 NEVER sees stale data
+  if (state.pendingSubmitPromise) {
+    try {
+      await state.pendingSubmitPromise;
+    } catch {
+      // Handled inside retry banner
+    }
+  }
 
   try {
     const data = await fetchSessionAndRoster(state.pin);
+    const freshStudents = Array.isArray(data.students) ? data.students : [];
+
+    // Safeguard: merge confirmed optimistic boss attempt if server response has momentary lag
+    if (
+      state.lastConfirmedBossAttempt &&
+      data.session &&
+      data.session.session_id === state.lastConfirmedBossAttempt.sessionId
+    ) {
+      const { studentId, attempt } = state.lastConfirmedBossAttempt;
+      const st = freshStudents.find((s) => s.student_id === studentId);
+      if (st) {
+        const arr = Array.isArray(st.boss_attempts) ? [...st.boss_attempts] : [];
+        if (!arr.some((a) => Number(a.attempt_no) === Number(attempt.attempt_no))) {
+          arr.push(attempt);
+          arr.sort((a, b) => Number(a.attempt_no) - Number(b.attempt_no));
+          st.boss_attempts = arr;
+          st.attempts_used = Math.max(Number(st.attempts_used) || 0, arr.length);
+        }
+      }
+      state.lastConfirmedBossAttempt = null;
+    }
+
     state.session = data.session;
-    state.students = data.students;
+    state.students = freshStudents;
     state.selectedStudent = null;
     renderRoster();
     showScreen('roster');
@@ -2108,19 +3122,201 @@ async function returnToRosterAndRefresh() {
   }
 }
 
+function renderPracticeComparisonCard(netWpm, accuracyPct) {
+  if (!els.summaryPracticeCompare) return;
+  const student = state.selectedStudent;
+  if (state.session?.mode !== 'PRACTICE' || !student) {
+    els.summaryPracticeCompare.classList.add('hidden');
+    return;
+  }
+
+  const hasLastWpm =
+    student.last_net_wpm !== null &&
+    student.last_net_wpm !== undefined &&
+    Number.isFinite(Number(student.last_net_wpm));
+  const rawLastAcc = student.last_accuracy_pct ?? student.last_acc_pct;
+  const hasLastAcc =
+    rawLastAcc !== null && rawLastAcc !== undefined && Number.isFinite(Number(rawLastAcc));
+  const prevBestWpm =
+    student.best_net_wpm !== null &&
+    student.best_net_wpm !== undefined &&
+    Number.isFinite(Number(student.best_net_wpm))
+      ? Number(student.best_net_wpm)
+      : 0;
+  const isNewPb = netWpm > 0 && netWpm > prevBestWpm && (hasLastWpm || prevBestWpm > 0);
+
+  if (!hasLastWpm && !isNewPb) {
+    els.summaryPracticeCompare.classList.add('hidden');
+    return;
+  }
+
+  els.summaryPracticeCompare.classList.remove('hidden');
+  if (isNewPb) {
+    els.summaryPracticeCompare.className = 'rounded-2xl border-2 border-emerald-300 bg-gradient-to-r from-emerald-50 via-white to-amber-50 p-4 space-y-2.5 text-left';
+    els.summaryPbBadge.classList.remove('hidden');
+    els.summaryPbBadge.innerHTML = `${icon('trophy', 'w-4 h-4')}<span>สถิติใหม่ของตัวเอง! (New Personal Best)</span>${icon('sparkles', 'w-3.5 h-3.5')}`;
+    soundEngine.playNewRecord();
+  } else {
+    els.summaryPracticeCompare.className = 'rounded-2xl border border-blue-200 bg-blue-50/50 p-4 space-y-2.5 text-left';
+    els.summaryPbBadge.classList.add('hidden');
+    els.summaryPbBadge.innerHTML = '';
+  }
+
+  const cards = [];
+  if (hasLastWpm) {
+    const lastWpm = Number(student.last_net_wpm);
+    const diffWpm = roundTo(netWpm - lastWpm, 2);
+    const sign = diffWpm >= 0 ? '+' : '';
+    const colorCls = diffWpm >= 0 ? 'text-emerald-700' : 'text-slate-600';
+    cards.push(`
+      <div class="p-2.5 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-2">
+        <span class="font-bold text-slate-600">รอบนี้ vs ครั้งก่อน</span>
+        <span class="font-extrabold text-sm ${colorCls}">${sign}${formatNumber(diffWpm, 2)} WPM</span>
+      </div>
+    `);
+  }
+  if (hasLastAcc) {
+    const lastAcc = Number(rawLastAcc);
+    const diffAcc = roundTo(accuracyPct - lastAcc, 2);
+    const sign = diffAcc >= 0 ? '+' : '';
+    const colorCls = diffAcc >= 0 ? 'text-emerald-700' : 'text-slate-600';
+    cards.push(`
+      <div class="p-2.5 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-2">
+        <span class="font-bold text-slate-600">ความแม่นยำเทียบครั้งก่อน</span>
+        <span class="font-extrabold text-sm ${colorCls}">${sign}${formatNumber(diffAcc, 2)}%</span>
+      </div>
+    `);
+  }
+  if (cards.length === 0 && isNewPb) {
+    cards.push(`
+      <div class="sm:col-span-2 p-2.5 rounded-xl bg-white border border-emerald-200 flex items-center justify-between gap-2">
+        <span class="font-bold text-slate-600">สถิติสูงสุดเดิม ${formatNumber(prevBestWpm, 2)} WPM</span>
+        <span class="font-extrabold text-sm text-emerald-700">สถิติใหม่ ${formatNumber(netWpm, 2)} WPM</span>
+      </div>
+    `);
+  }
+
+  els.summaryCompareGrid.innerHTML = cards.join('');
+}
+
 function finishGameplay(actualDurationSec) {
   if (!state.isPlaying) return;
   state.isPlaying = false;
   clearInterval(state.timerIntervalId);
   state.timerIntervalId = null;
+  clearTimeout(state.bossSwapTimer);
+  clearTimeout(state.bossHitTimer);
+  clearTimeout(state.bossShieldTimer);
+  clearTimeout(state.bossUltBreakTimer);
+  clearTimeout(state.bossUltGlowTimer);
+  clearTimeout(state.kruPaeWhackTimer);
+  applyBentoBossLayout(false);
   state.keyboard?.clearHighlights();
   state.keyboard?.clearDemoShift();
+
+  const stageMeta = getStageMeta(state.session.stage_id);
+  const modeLabel = MODE_LABELS[state.session.mode] || state.session.mode;
+  stopAutoLogoutCountdown();
+
+  // =========================================================================
+  // BRANCH A: BOSS_BATTLE (Strictly Isolated -> submit_boss_log ONLY)
+  // =========================================================================
+  if (state.isBossMode) {
+    const bossPayload = buildBossSubmissionPayload(actualDurationSec);
+    if (bossPayload.p_is_cleared) {
+      soundEngine.playBossDefeat();
+    } else {
+      soundEngine.playFinish();
+    }
+
+    els.summaryStandardHeader?.classList.add('hidden');
+    els.summaryPracticeCompare?.classList.add('hidden');
+    els.summaryBossHero?.classList.remove('hidden');
+
+    if (bossPayload.p_is_cleared) {
+      els.summaryBossIcon.className = 'w-20 h-20 mx-auto rounded-3xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-lg shadow-emerald-500/30';
+      els.summaryBossIcon.innerHTML = icon('flagVictory', 'w-11 h-11');
+      els.summaryBossTitle.className = 'text-2xl md:text-3xl font-extrabold text-emerald-700';
+      els.summaryBossTitle.textContent = `พิชิตบอสสำเร็จ! ตีแตก ${bossPayload.p_bosses_defeated} ตัว`;
+    } else {
+      const missingChars = Math.max(1, state.bossStartingHp - bossPayload.p_damage_dealt);
+      els.summaryBossIcon.className = 'w-20 h-20 mx-auto rounded-3xl bg-gradient-to-br from-rose-500 to-purple-700 text-white flex items-center justify-center shadow-lg shadow-rose-500/30';
+      els.summaryBossIcon.innerHTML = icon('bossHead', 'w-11 h-11');
+      els.summaryBossTitle.className = 'text-xl md:text-2xl font-extrabold text-rose-700';
+      els.summaryBossTitle.textContent = `ยังไม่ผ่าน — ขาดอีก ${missingChars} ตัวอักษร รอบหน้าลองแก้มือใหม่!`;
+    }
+
+    const attemptText =
+      state.bossAttemptNumber >= state.bossMaxAttempts
+        ? `ครบ ${state.bossMaxAttempts}/${state.bossMaxAttempts} รอบแล้ว`
+        : `รอบที่ ${state.bossAttemptNumber}/${state.bossMaxAttempts}`;
+    const newCumulativeTotal = state.bossPrevTotalDefeated + bossPayload.p_bosses_defeated;
+    const hpTargetSummary = state.bossIsCarryoverHp
+      ? `ดาเมจ ${bossPayload.p_damage_dealt} / เลือดเดิม ${state.bossStartingHp} HP`
+      : `ดาเมจ ${bossPayload.p_damage_dealt} / เป้าหมาย ${bossPayload.p_target_hp} HP`;
+    els.summaryBossMeta.innerHTML = `
+      <span class="px-3 py-1 rounded-full bg-indigo-100 text-indigo-800">${escapeHtml(attemptText)}</span>
+      <span class="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-cyan-100 text-cyan-800 border border-cyan-200">${icon('zap', 'w-3.5 h-3.5 text-amber-500')}<span>ท่าไม้ตาย: ${state.ultimatesTriggered} ครั้ง (+${state.bonusUltimateDamage} DMG)</span></span>
+      <span class="px-3 py-1 rounded-full bg-amber-100 text-amber-800">สะสมทั้งหมด ${newCumulativeTotal} ตัว</span>
+      <span class="px-3 py-1 rounded-full bg-slate-100 text-slate-700">${escapeHtml(hpTargetSummary)}</span>
+    `;
+
+    els.summaryStudentLabel.textContent = `เลขที่ ${state.selectedStudent.student_no} — ${state.selectedStudent.full_name}`;
+    els.summaryStageLabel.textContent = isDemoMode
+      ? `โหมดสาธิต • ${modeLabel} • ${stageMeta.title}`
+      : `ครั้งที่ ${state.session.week_no} • ${modeLabel} • ${stageMeta.title}`;
+
+    els.summaryNetWpm.textContent = formatNumber(bossPayload.p_net_wpm, 2);
+    els.summaryAcc.textContent = `${formatNumber(bossPayload.p_accuracy_pct, 2)}%`;
+    els.summaryCard3Label.textContent = 'บอสที่ตีแตก';
+    els.summaryGrossWpm.textContent = `${bossPayload.p_bosses_defeated} ตัว`;
+    els.summaryCard4Label.textContent = state.bossIsCarryoverHp ? 'ดาเมจรวม / เลือดเดิม' : 'ดาเมจรวม / เป้าหมาย';
+    els.summaryWords.textContent = `${bossPayload.p_damage_dealt}/${state.bossStartingHp}`;
+    els.summaryCombo.innerHTML = `<span>${bossPayload.p_max_combo}</span>${icon('flame', 'w-6 h-6 text-orange-500')}`;
+    els.summaryWarnings.textContent = `${state.engLangWarnings} ครั้ง`;
+
+    if (isDemoMode) {
+      state.lastPayload = null;
+      state.lastSubmissionType = 'boss';
+      els.summaryRetryBtn.classList.add('hidden');
+      els.logoutCountdownWrap.classList.add('hidden');
+      els.demoSummaryActions.classList.remove('hidden');
+      setSaveStatusBanner('warning', 'info', 'โหมดสาธิต — ไม่มีการบันทึกคะแนนลงฐานข้อมูล');
+      showScreen('summary');
+      return;
+    }
+
+    state.lastSubmissionType = 'boss';
+    state.lastPayload = bossPayload;
+    enqueuePendingBossLog(bossPayload);
+    els.logoutCountdownWrap.classList.remove('hidden');
+    els.demoSummaryActions.classList.add('hidden');
+    els.logoutCountdownSec.textContent = '15';
+    els.logoutProgressBar.style.transition = 'none';
+    els.logoutProgressBar.style.width = '100%';
+
+    showScreen('summary');
+    const submitPromise = submitBossWithRetries(bossPayload, 3).finally(() => {
+      if (state.pendingSubmitPromise === submitPromise) {
+        state.pendingSubmitPromise = null;
+      }
+    });
+    state.pendingSubmitPromise = submitPromise;
+    return;
+  }
+
+  // =========================================================================
+  // BRANCH B: RESEARCH MODES (PRETEST / PRACTICE / POSTTEST -> submit_typing_log)
+  // =========================================================================
   soundEngine.playFinish();
+
+  els.summaryBossHero?.classList.add('hidden');
+  els.summaryStandardHeader?.classList.remove('hidden');
+  els.summaryCard3Label.textContent = 'ความเร็วรวม (Gross WPM)';
+  els.summaryCard4Label.textContent = 'คำที่พิมพ์จบ';
 
   const payload = buildSubmissionPayload(actualDurationSec);
   const starsCount = computeStars(payload.p_net_wpm, payload.p_accuracy_pct);
-  const stageMeta = getStageMeta(state.session.stage_id);
-  const modeLabel = MODE_LABELS[state.session.mode] || state.session.mode;
 
   els.summaryStars.innerHTML = renderStarsSvg(starsCount);
   els.summaryStudentLabel.textContent = `เลขที่ ${state.selectedStudent.student_no} — ${state.selectedStudent.full_name}`;
@@ -2134,11 +3330,13 @@ function finishGameplay(actualDurationSec) {
   els.summaryCombo.innerHTML = `<span>${payload.p_max_combo}</span>${icon('flame', 'w-6 h-6 text-orange-500')}`;
   els.summaryWarnings.textContent = `${payload.p_eng_lang_warnings} ครั้ง`;
 
-  stopAutoLogoutCountdown();
+  // Strictly PRACTICE mode ONLY (Research Integrity Lock: hidden in PRETEST & POSTTEST)
+  renderPracticeComparisonCard(payload.p_net_wpm, payload.p_accuracy_pct);
 
   if (isDemoMode) {
     // Zero DB calls, zero localStorage writes, zero auto-logout countdown in Demo Mode
     state.lastPayload = null;
+    state.lastSubmissionType = 'typing';
     els.summaryRetryBtn.classList.add('hidden');
     els.logoutCountdownWrap.classList.add('hidden');
     els.demoSummaryActions.classList.remove('hidden');
@@ -2147,6 +3345,7 @@ function finishGameplay(actualDurationSec) {
     return;
   }
 
+  state.lastSubmissionType = 'typing';
   state.lastPayload = payload;
   enqueuePendingLog(payload);
   els.logoutCountdownWrap.classList.remove('hidden');
@@ -2156,7 +3355,12 @@ function finishGameplay(actualDurationSec) {
   els.logoutProgressBar.style.width = '100%';
 
   showScreen('summary');
-  submitWithRetries(payload, 3);
+  const submitPromise = submitWithRetries(payload, 3).finally(() => {
+    if (state.pendingSubmitPromise === submitPromise) {
+      state.pendingSubmitPromise = null;
+    }
+  });
+  state.pendingSubmitPromise = submitPromise;
 }
 
 // ============================================================================
@@ -2170,6 +3374,22 @@ function populateDemoStageSelector() {
   els.demoStageSelect.value = state.demoStageId;
 }
 
+function updateDemoBossToggleUI() {
+  if (!els.demoBossToggleBtn || !els.demoBossToggleLabel) return;
+  if (state.demoBossEnabled) {
+    els.demoBossToggleBtn.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 border border-rose-300 text-white text-xs font-extrabold transition shrink-0 shadow-xs';
+    els.demoBossToggleLabel.textContent = 'โหมดตีบอส (Bento)';
+  } else {
+    els.demoBossToggleBtn.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-indigo-700 border border-indigo-400/60 text-indigo-100 text-xs font-bold transition shrink-0';
+    els.demoBossToggleLabel.textContent = 'โหมดปกติ';
+  }
+  if (els.demoNextBossBtn && els.demoNextBossLabel) {
+    els.demoNextBossBtn.classList.toggle('hidden', !state.demoBossEnabled);
+    const displayIdx = (state.demoBossPreviewOffset % BOSS_ROSTER.length) + 1;
+    els.demoNextBossLabel.textContent = `บอสถัดไป (${displayIdx}/${BOSS_ROSTER.length})`;
+  }
+}
+
 function startDemoRound(stageId = state.demoStageId) {
   if (!isDemoMode) return;
   const option = DEMO_STAGE_OPTIONS.find((opt) => opt.id === stageId) || DEMO_STAGE_OPTIONS[5];
@@ -2177,16 +3397,20 @@ function startDemoRound(stageId = state.demoStageId) {
   if (els.demoStageSelect) {
     els.demoStageSelect.value = option.id;
   }
+  updateDemoBossToggleUI();
 
+  const useBoss = state.demoBossEnabled && option.mode === 'PRACTICE';
   state.pin = '';
   state.students = [DEMO_STUDENT];
   state.session = {
     session_id: 'DEMO-SESSION',
     session_date: '',
     week_no: 0,
-    mode: option.mode,
+    mode: useBoss ? 'BOSS_BATTLE' : option.mode,
     stage_id: option.id,
-    duration_sec: 180,
+    duration_sec: useBoss ? 60 : 180,
+    max_attempts: useBoss ? 2 : 1,
+    boss_difficulty_scale: 1.0,
   };
 
   startGameplay(DEMO_STUDENT);
@@ -2314,7 +3538,16 @@ function bindEvents() {
 
   els.summaryRetryBtn.addEventListener('click', () => {
     if (state.lastPayload) {
-      submitWithRetries(state.lastPayload, 3);
+      const p =
+        state.lastSubmissionType === 'boss'
+          ? submitBossWithRetries(state.lastPayload, 3)
+          : submitWithRetries(state.lastPayload, 3);
+      const tracked = p.finally(() => {
+        if (state.pendingSubmitPromise === tracked) {
+          state.pendingSubmitPromise = null;
+        }
+      });
+      state.pendingSubmitPromise = tracked;
     }
   });
 
@@ -2328,6 +3561,35 @@ function bindEvents() {
       const nextStageId = els.demoStageSelect.value;
       els.demoStageSelect.blur();
       startDemoRound(nextStageId);
+    });
+  }
+
+  if (els.demoBossToggleBtn) {
+    els.demoBossToggleBtn.addEventListener('click', () => {
+      if (!isDemoMode) return;
+      state.demoBossEnabled = !state.demoBossEnabled;
+      // If currently on Pretest/Posttest and teacher enables Boss Demo, switch to STAGE_5 automatically
+      const currentOpt = DEMO_STAGE_OPTIONS.find((o) => o.id === state.demoStageId);
+      if (state.demoBossEnabled && currentOpt && currentOpt.mode !== 'PRACTICE') {
+        state.demoStageId = 'STAGE_5';
+      }
+      els.demoBossToggleBtn.blur();
+      startDemoRound(state.demoStageId);
+    });
+  }
+
+  if (els.demoNextBossBtn) {
+    els.demoNextBossBtn.addEventListener('click', () => {
+      if (!isDemoMode || !state.demoBossEnabled) return;
+      state.demoBossPreviewOffset = (state.demoBossPreviewOffset + 1) % BOSS_ROSTER.length;
+      state.bossPrevTotalDefeated = state.demoBossPreviewOffset;
+      updateDemoBossToggleUI();
+      if (state.isPlaying && state.isBossMode) {
+        updateBossArenaUI(true);
+      } else {
+        startDemoRound(state.demoStageId);
+      }
+      els.demoNextBossBtn.blur();
     });
   }
 
