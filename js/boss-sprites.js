@@ -1599,7 +1599,628 @@ export const BOSS_ROSTER = [
   },
 ];
 
+export const BOSS_SPRITE_KEYS = {
+  slime: '01_slime',
+  bat: '02_bat',
+  spider: '03_spider',
+  goblin: '04_goblin',
+  skeleton: '05_skeleton',
+  zombie: '06_zombie',
+  kraken: '07_kraken',
+  orc: '08_orc',
+  dragon: '09_dragon',
+  tung_sahur: '10_tung_sahur',
+  tralalero: '11_tralalero',
+  hydra_derp: '12_hydra_derp',
+  creator_god: '13_creator_god',
+  demon_lord: '14_demon_lord',
+  kru_pae: '15_kru_pae',
+};
+
+for (const boss of BOSS_ROSTER) {
+  boss.spriteKey = BOSS_SPRITE_KEYS[boss.id] || boss.id;
+}
+
 const BOSS_MAP = new Map(BOSS_ROSTER.map((boss) => [boss.id, boss]));
+
+const SPRITE_EXTENSIONS = ['png', 'webp', 'jpg', 'jpeg'];
+const BOSS_SHEET_CACHE = new Map();
+const BOSS_SHEET_INFLIGHT = new Map();
+
+// ============================================================================
+// Client-Side 2x2 Hi-Bit Sprite Sheet Processor
+// - Whole-Image 4-Way BFS Border White-BG Removal (Preserves Internal Whites)
+// - 1-Pass Anti-Halo Edge Cleanup for Dark Arena Backgrounds
+// - Smart Gap-Aware 2x2 Split Detection (Evaluates H-First & V-First Plans)
+// - 8-Neighbor Stray Cut-Edge Island Cleanup (Defense-in-Depth)
+// - Tight Anti-Speckle Bounding-Box Auto-Trim with 2px Transparent Safe Padding
+// ============================================================================
+export function removeBorderWhiteBg(rgbaData, w, h) {
+  const total = w * h;
+  if (total <= 0) return false;
+
+  // Skip flood-fill if all 4 outer corners are already transparent PNG background
+  const corners = [
+    0,
+    (w - 1) * 4,
+    ((h - 1) * w) * 4,
+    (total - 1) * 4,
+  ];
+  const alreadyTransparent = corners.every((idx4) => rgbaData[idx4 + 3] < 20);
+  if (alreadyTransparent) return false;
+
+  const visited = new Uint8Array(total);
+  const cleared = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let qHead = 0;
+  let qTail = 0;
+
+  const isRemovableBg = (idx4) => {
+    const a = rgbaData[idx4 + 3];
+    if (a < 20) return true;
+    const r = rgbaData[idx4];
+    const g = rgbaData[idx4 + 1];
+    const b = rgbaData[idx4 + 2];
+    const maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    const minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    return r >= 232 && g >= 232 && b >= 232 && (maxC - minC) <= 22;
+  };
+
+  const trySeed = (p) => {
+    if (visited[p]) return;
+    if (isRemovableBg(p * 4)) {
+      visited[p] = 1;
+      queue[qTail++] = p;
+    }
+  };
+
+  // Seed from all 4 outer borders of the image
+  for (let x = 0; x < w; x += 1) {
+    trySeed(x);
+    trySeed((h - 1) * w + x);
+  }
+  for (let y = 1; y < h - 1; y += 1) {
+    trySeed(y * w);
+    trySeed(y * w + (w - 1));
+  }
+
+  // Iterative 4-way BFS border flood-fill
+  while (qHead < qTail) {
+    const p = queue[qHead++];
+    rgbaData[p * 4 + 3] = 0;
+    cleared[p] = 1;
+
+    const x = p % w;
+    const y = (p - x) / w;
+
+    if (x > 0) {
+      const np = p - 1;
+      if (!visited[np] && isRemovableBg(np * 4)) {
+        visited[np] = 1;
+        queue[qTail++] = np;
+      }
+    }
+    if (x + 1 < w) {
+      const np = p + 1;
+      if (!visited[np] && isRemovableBg(np * 4)) {
+        visited[np] = 1;
+        queue[qTail++] = np;
+      }
+    }
+    if (y > 0) {
+      const np = p - w;
+      if (!visited[np] && isRemovableBg(np * 4)) {
+        visited[np] = 1;
+        queue[qTail++] = np;
+      }
+    }
+    if (y + 1 < h) {
+      const np = p + w;
+      if (!visited[np] && isRemovableBg(np * 4)) {
+        visited[np] = 1;
+        queue[qTail++] = np;
+      }
+    }
+  }
+
+  // 1-Pass Anti-Halo Edge Cleanup strictly on opaque pixels touching newly cleared bg
+  for (let p = 0; p < total; p += 1) {
+    if (cleared[p]) continue;
+    const idx4 = p * 4;
+    const a = rgbaData[idx4 + 3];
+    if (a === 0) continue;
+
+    const x = p % w;
+    const y = (p - x) / w;
+    const touchesCleared =
+      (x > 0 && cleared[p - 1] === 1) ||
+      (x + 1 < w && cleared[p + 1] === 1) ||
+      (y > 0 && cleared[p - w] === 1) ||
+      (y + 1 < h && cleared[p + w] === 1);
+    if (!touchesCleared) continue;
+
+    const r = rgbaData[idx4];
+    const g = rgbaData[idx4 + 1];
+    const b = rgbaData[idx4 + 2];
+    const maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    const minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    const sat = maxC - minC;
+
+    if (r >= 215 && g >= 215 && b >= 215 && sat <= 28) {
+      rgbaData[idx4 + 3] =
+        r >= 226 && g >= 226 && b >= 226 && sat <= 24 ? 0 : Math.round(a * 0.25);
+    }
+  }
+
+  return true;
+}
+
+export function findBestGapSplit(rgbaData, imgW, imgH, x0, y0, x1, y1, axis) {
+  const rx0 = Math.max(0, Math.floor(x0));
+  const ry0 = Math.max(0, Math.floor(y0));
+  const rx1 = Math.min(imgW, Math.floor(x1));
+  const ry1 = Math.min(imgH, Math.floor(y1));
+
+  const isX = axis === 'x';
+  const span = isX ? rx1 - rx0 : ry1 - ry0;
+  const origin = isX ? rx0 : ry0;
+  const limit = isX ? rx1 : ry1;
+  const mid = origin + Math.floor(span / 2);
+
+  if (span < 4 || rx1 <= rx0 || ry1 <= ry0) {
+    return { pos: mid, minCutPixels: 0, gapWidth: 0 };
+  }
+
+  const start = Math.max(origin + 1, origin + Math.floor(span * 0.32));
+  const end = Math.min(limit - 1, origin + Math.ceil(span * 0.68));
+  if (end < start) {
+    return { pos: mid, minCutPixels: 0, gapWidth: 0 };
+  }
+
+  let bestZeroWidth = 0;
+  let bestZeroPos = mid;
+  let runStart = -1;
+
+  let minCutPixels = Number.POSITIVE_INFINITY;
+  let bestFallbackPos = mid;
+
+  for (let c = start; c <= end; c += 1) {
+    let opaqueCount = 0;
+    if (isX) {
+      for (let y = ry0; y < ry1; y += 1) {
+        if (rgbaData[(y * imgW + c) * 4 + 3] > 30) {
+          opaqueCount += 1;
+        }
+      }
+    } else {
+      const rowOff = c * imgW;
+      for (let x = rx0; x < rx1; x += 1) {
+        if (rgbaData[(rowOff + x) * 4 + 3] > 30) {
+          opaqueCount += 1;
+        }
+      }
+    }
+
+    if (opaqueCount === 0) {
+      if (runStart === -1) runStart = c;
+    } else {
+      if (runStart !== -1) {
+        const runEnd = c - 1;
+        const runWidth = runEnd - runStart + 1;
+        const runMid = Math.round((runStart + runEnd) / 2);
+        if (
+          runWidth > bestZeroWidth ||
+          (runWidth === bestZeroWidth && Math.abs(runMid - mid) < Math.abs(bestZeroPos - mid))
+        ) {
+          bestZeroWidth = runWidth;
+          bestZeroPos = runMid;
+        }
+        runStart = -1;
+      }
+
+      if (
+        opaqueCount < minCutPixels ||
+        (opaqueCount === minCutPixels && Math.abs(c - mid) < Math.abs(bestFallbackPos - mid))
+      ) {
+        minCutPixels = opaqueCount;
+        bestFallbackPos = c;
+      }
+    }
+  }
+
+  if (runStart !== -1) {
+    const runEnd = end;
+    const runWidth = runEnd - runStart + 1;
+    const runMid = Math.round((runStart + runEnd) / 2);
+    if (
+      runWidth > bestZeroWidth ||
+      (runWidth === bestZeroWidth && Math.abs(runMid - mid) < Math.abs(bestZeroPos - mid))
+    ) {
+      bestZeroWidth = runWidth;
+      bestZeroPos = runMid;
+    }
+  }
+
+  if (bestZeroWidth > 0) {
+    return { pos: bestZeroPos, minCutPixels: 0, gapWidth: bestZeroWidth };
+  }
+
+  return {
+    pos: bestFallbackPos,
+    minCutPixels: Number.isFinite(minCutPixels) ? minCutPixels : 0,
+    gapWidth: 0,
+  };
+}
+
+export function computeSmart2x2Split(rgbaData, imgW, imgH) {
+  // Option H-First: Horizontal split across full width, then independent vertical splits per row
+  const hy = findBestGapSplit(rgbaData, imgW, imgH, 0, 0, imgW, imgH, 'y');
+  const vxTop = findBestGapSplit(rgbaData, imgW, imgH, 0, 0, imgW, hy.pos, 'x');
+  const vxBot = findBestGapSplit(rgbaData, imgW, imgH, 0, hy.pos, imgW, imgH, 'x');
+  const totalCutH = hy.minCutPixels + vxTop.minCutPixels + vxBot.minCutPixels;
+  const minGapH = Math.min(hy.gapWidth, vxTop.gapWidth, vxBot.gapWidth);
+
+  // Option V-First: Vertical split across full height, then independent horizontal splits per column
+  const vx = findBestGapSplit(rgbaData, imgW, imgH, 0, 0, imgW, imgH, 'x');
+  const hyLeft = findBestGapSplit(rgbaData, imgW, imgH, 0, 0, vx.pos, imgH, 'y');
+  const hyRight = findBestGapSplit(rgbaData, imgW, imgH, vx.pos, 0, imgW, imgH, 'y');
+  const totalCutV = vx.minCutPixels + hyLeft.minCutPixels + hyRight.minCutPixels;
+  const minGapV = Math.min(vx.gapWidth, hyLeft.gapWidth, hyRight.gapWidth);
+
+  const useVFirst = totalCutV < totalCutH || (totalCutV === totalCutH && minGapV > minGapH);
+
+  if (useVFirst) {
+    return {
+      strategy: 'V_FIRST',
+      totalCut: totalCutV,
+      minGap: minGapV,
+      rects: {
+        idle: { x: 0, y: 0, w: vx.pos, h: hyLeft.pos, cutEdges: { top: false, bottom: true, left: false, right: true } },
+        ready: { x: vx.pos, y: 0, w: imgW - vx.pos, h: hyRight.pos, cutEdges: { top: false, bottom: true, left: true, right: false } },
+        attack: { x: 0, y: hyLeft.pos, w: vx.pos, h: imgH - hyLeft.pos, cutEdges: { top: true, bottom: false, left: false, right: true } },
+        hurt: { x: vx.pos, y: hyRight.pos, w: imgW - vx.pos, h: imgH - hyRight.pos, cutEdges: { top: true, bottom: false, left: true, right: false } },
+      },
+    };
+  }
+
+  return {
+    strategy: 'H_FIRST',
+    totalCut: totalCutH,
+    minGap: minGapH,
+    rects: {
+      idle: { x: 0, y: 0, w: vxTop.pos, h: hy.pos, cutEdges: { top: false, bottom: true, left: false, right: true } },
+      ready: { x: vxTop.pos, y: 0, w: imgW - vxTop.pos, h: hy.pos, cutEdges: { top: false, bottom: true, left: true, right: false } },
+      attack: { x: 0, y: hy.pos, w: vxBot.pos, h: imgH - hy.pos, cutEdges: { top: true, bottom: false, left: false, right: true } },
+      hurt: { x: vxBot.pos, y: hy.pos, w: imgW - vxBot.pos, h: imgH - hy.pos, cutEdges: { top: true, bottom: false, left: true, right: false } },
+    },
+  };
+}
+
+export function removeCutEdgeIslands(rgbaData, qW, qH, cutEdges) {
+  const total = qW * qH;
+  if (total <= 0 || !cutEdges) return 0;
+
+  const compId = new Int32Array(total);
+  const queue = new Int32Array(total);
+  const compAreas = [0];
+  const compTouchesCut = [0];
+  let maxArea = 0;
+  let nextCid = 1;
+
+  for (let start = 0; start < total; start += 1) {
+    if (compId[start] !== 0 || rgbaData[start * 4 + 3] <= 30) continue;
+
+    const cid = nextCid++;
+    let qHead = 0;
+    let qTail = 0;
+    compId[start] = cid;
+    queue[qTail++] = start;
+
+    let area = 0;
+    let touchesCut = 0;
+
+    while (qHead < qTail) {
+      const p = queue[qHead++];
+      area += 1;
+
+      const x = p % qW;
+      const y = (p - x) / qW;
+
+      if (
+        (cutEdges.top && y <= 1) ||
+        (cutEdges.bottom && y >= qH - 2) ||
+        (cutEdges.left && x <= 1) ||
+        (cutEdges.right && x >= qW - 2)
+      ) {
+        touchesCut = 1;
+      }
+
+      const yMin = y > 0 ? y - 1 : 0;
+      const yMax = y + 1 < qH ? y + 1 : qH - 1;
+      const xMin = x > 0 ? x - 1 : 0;
+      const xMax = x + 1 < qW ? x + 1 : qW - 1;
+
+      for (let ny = yMin; ny <= yMax; ny += 1) {
+        const nRow = ny * qW;
+        for (let nx = xMin; nx <= xMax; nx += 1) {
+          const np = nRow + nx;
+          if (compId[np] === 0 && rgbaData[np * 4 + 3] > 30) {
+            compId[np] = cid;
+            queue[qTail++] = np;
+          }
+        }
+      }
+    }
+
+    compAreas.push(area);
+    compTouchesCut.push(touchesCut);
+    if (area > maxArea) maxArea = area;
+  }
+
+  if (nextCid <= 2 || maxArea <= 0) return 0;
+
+  const areaLimit = maxArea * 0.05;
+  const shouldClear = new Uint8Array(nextCid);
+  let hasRemovals = false;
+  for (let cid = 1; cid < nextCid; cid += 1) {
+    if (compTouchesCut[cid] === 1 && compAreas[cid] < areaLimit) {
+      shouldClear[cid] = 1;
+      hasRemovals = true;
+    }
+  }
+  if (!hasRemovals) return 0;
+
+  let clearedPixels = 0;
+  for (let p = 0; p < total; p += 1) {
+    const cid = compId[p];
+    if (cid > 0 && shouldClear[cid] === 1) {
+      rgbaData[p * 4 + 3] = 0;
+      clearedPixels += 1;
+      // Also clear faint 1px anti-aliased fringe directly touching cleared island
+      const x = p % qW;
+      const y = (p - x) / qW;
+      if (x > 0 && rgbaData[(p - 1) * 4 + 3] > 0 && rgbaData[(p - 1) * 4 + 3] <= 30) rgbaData[(p - 1) * 4 + 3] = 0;
+      if (x + 1 < qW && rgbaData[(p + 1) * 4 + 3] > 0 && rgbaData[(p + 1) * 4 + 3] <= 30) rgbaData[(p + 1) * 4 + 3] = 0;
+      if (y > 0 && rgbaData[(p - qW) * 4 + 3] > 0 && rgbaData[(p - qW) * 4 + 3] <= 30) rgbaData[(p - qW) * 4 + 3] = 0;
+      if (y + 1 < qH && rgbaData[(p + qW) * 4 + 3] > 0 && rgbaData[(p + qW) * 4 + 3] <= 30) rgbaData[(p + qW) * 4 + 3] = 0;
+    }
+  }
+  return clearedPixels;
+}
+
+export function computeTrimBox(rgbaData, w, h, pad = 2) {
+  if (w <= 0 || h <= 0) {
+    return { empty: true, minX: 0, minY: 0, maxX: 0, maxY: 0, cropW: 0, cropH: 0, pad };
+  }
+
+  // Hardened Auto-Trim Bounding Box:
+  // Pass 1: Require alpha > 40 AND >= 1 opaque 8-neighbor (alpha > 40) to ignore isolated stray noise specks
+  let minX = w;
+  let minY = h;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let y = 0; y < h; y += 1) {
+    const yMin = y > 0 ? y - 1 : 0;
+    const yMax = y + 1 < h ? y + 1 : h - 1;
+    for (let x = 0; x < w; x += 1) {
+      if (rgbaData[(y * w + x) * 4 + 3] <= 40) continue;
+
+      let hasOpaqueNeighbor = false;
+      const xMin = x > 0 ? x - 1 : 0;
+      const xMax = x + 1 < w ? x + 1 : w - 1;
+      for (let ny = yMin; ny <= yMax && !hasOpaqueNeighbor; ny += 1) {
+        const nRow = ny * w;
+        for (let nx = xMin; nx <= xMax; nx += 1) {
+          if (nx === x && ny === y) continue;
+          if (rgbaData[(nRow + nx) * 4 + 3] > 40) {
+            hasOpaqueNeighbor = true;
+            break;
+          }
+        }
+      }
+
+      if (hasOpaqueNeighbor) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  // Pass 2 Fallback: standard alpha > 20 scan if Pass 1 found no connected sprite pixels
+  if (maxX < minX || maxY < minY) {
+    for (let y = 0; y < h; y += 1) {
+      const rowOff = y * w;
+      for (let x = 0; x < w; x += 1) {
+        if (rgbaData[(rowOff + x) * 4 + 3] > 20) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+  }
+
+  if (maxX < minX || maxY < minY) {
+    return { empty: true, minX: 0, minY: 0, maxX: w - 1, maxY: h - 1, cropW: w, cropH: h, pad };
+  }
+
+  return {
+    empty: false,
+    minX,
+    minY,
+    maxX,
+    maxY,
+    cropW: maxX - minX + 1,
+    cropH: maxY - minY + 1,
+    pad,
+  };
+}
+
+export function cleanWhiteBgAndComputeTrimBox(rgbaData, w, h, pad = 2) {
+  removeBorderWhiteBg(rgbaData, w, h);
+  return computeTrimBox(rgbaData, w, h, pad);
+}
+
+function probeImageUrl(url) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      if (img.naturalWidth >= 4 && img.naturalHeight >= 4) {
+        resolve(img);
+      } else {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+
+function extractCleanedPoseDataUrl(fullRgba, imgW, rect) {
+  const { x: sx, y: sy, w: sw, h: sh, cutEdges } = rect;
+  if (sw < 1 || sh < 1) return null;
+
+  const qCanvas = document.createElement('canvas');
+  qCanvas.width = sw;
+  qCanvas.height = sh;
+  const qCtx = qCanvas.getContext('2d', { willReadFrequently: true });
+  if (!qCtx) return null;
+
+  // Copy cleaned quadrant pixels directly from full-image RGBA buffer
+  const qImgData = qCtx.createImageData(sw, sh);
+  const qData = qImgData.data;
+  const rowBytes = sw * 4;
+  for (let row = 0; row < sh; row += 1) {
+    const srcStart = ((sy + row) * imgW + sx) * 4;
+    qData.set(fullRgba.subarray(srcStart, srcStart + rowBytes), row * rowBytes);
+  }
+
+  // Defense-in-depth: strip any tiny clipped island touching a cut seam before auto-trim
+  removeCutEdgeIslands(qData, sw, sh, cutEdges);
+  const trim = computeTrimBox(qData, sw, sh, 2);
+  qCtx.putImageData(qImgData, 0, 0);
+
+  const outW = trim.cropW + trim.pad * 2;
+  const outH = trim.cropH + trim.pad * 2;
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = Math.max(1, outW);
+  outCanvas.height = Math.max(1, outH);
+  const outCtx = outCanvas.getContext('2d');
+  if (!outCtx) return null;
+
+  outCtx.imageSmoothingEnabled = false;
+  outCtx.clearRect(0, 0, outCanvas.width, outCanvas.height);
+  outCtx.drawImage(
+    qCanvas,
+    trim.minX,
+    trim.minY,
+    trim.cropW,
+    trim.cropH,
+    trim.pad,
+    trim.pad,
+    trim.cropW,
+    trim.cropH
+  );
+
+  return outCanvas.toDataURL('image/png');
+}
+
+export function getCachedBossSpriteSheet(bossId) {
+  const boss = BOSS_MAP.get(bossId);
+  if (!boss) return null;
+  if (!BOSS_SHEET_CACHE.has(boss.id)) return undefined;
+  return BOSS_SHEET_CACHE.get(boss.id);
+}
+
+export async function loadBossSpriteSheet(bossId) {
+  const boss = BOSS_MAP.get(bossId);
+  if (!boss) return null;
+
+  if (BOSS_SHEET_CACHE.has(boss.id)) {
+    return BOSS_SHEET_CACHE.get(boss.id);
+  }
+  if (BOSS_SHEET_INFLIGHT.has(boss.id)) {
+    return BOSS_SHEET_INFLIGHT.get(boss.id);
+  }
+  if (typeof document === 'undefined' || typeof Image === 'undefined') {
+    return null;
+  }
+
+  const promise = (async () => {
+    try {
+      let loadedImg = null;
+      for (const ext of SPRITE_EXTENSIONS) {
+        const url = `./assets/bosses/${boss.spriteKey}.${ext}`;
+        const img = await probeImageUrl(url);
+        if (img) {
+          loadedImg = img;
+          break;
+        }
+      }
+
+      if (!loadedImg) {
+        BOSS_SHEET_CACHE.set(boss.id, null);
+        return null;
+      }
+
+      const fullW = loadedImg.naturalWidth;
+      const fullH = loadedImg.naturalHeight;
+      if (fullW < 4 || fullH < 4) {
+        BOSS_SHEET_CACHE.set(boss.id, null);
+        return null;
+      }
+
+      // Step 1: Draw entire 2x2 sheet & run whole-image white-BG flood-fill + anti-halo FIRST
+      const fullCanvas = document.createElement('canvas');
+      fullCanvas.width = fullW;
+      fullCanvas.height = fullH;
+      const fullCtx = fullCanvas.getContext('2d', { willReadFrequently: true });
+      if (!fullCtx) {
+        BOSS_SHEET_CACHE.set(boss.id, null);
+        return null;
+      }
+
+      fullCtx.imageSmoothingEnabled = false;
+      fullCtx.clearRect(0, 0, fullW, fullH);
+      fullCtx.drawImage(loadedImg, 0, 0, fullW, fullH);
+
+      const fullImgData = fullCtx.getImageData(0, 0, fullW, fullH);
+      const fullRgba = fullImgData.data;
+      removeBorderWhiteBg(fullRgba, fullW, fullH);
+
+      // Step 2: Smart Gap-Aware 2x2 Split Detection (compares H-First vs V-First)
+      const splitPlan = computeSmart2x2Split(fullRgba, fullW, fullH);
+
+      // Step 3: Extract each pose with stray cut-edge island cleanup & tight 2px auto-trim
+      const idle = extractCleanedPoseDataUrl(fullRgba, fullW, splitPlan.rects.idle);
+      const ready = extractCleanedPoseDataUrl(fullRgba, fullW, splitPlan.rects.ready);
+      const attack = extractCleanedPoseDataUrl(fullRgba, fullW, splitPlan.rects.attack);
+      const hurt = extractCleanedPoseDataUrl(fullRgba, fullW, splitPlan.rects.hurt);
+
+      if (!idle || !ready || !attack || !hurt) {
+        BOSS_SHEET_CACHE.set(boss.id, null);
+        return null;
+      }
+
+      const poses = { idle, ready, attack, hurt };
+      BOSS_SHEET_CACHE.set(boss.id, poses);
+      return poses;
+    } catch {
+      BOSS_SHEET_CACHE.set(boss.id, null);
+      return null;
+    } finally {
+      BOSS_SHEET_INFLIGHT.delete(boss.id);
+    }
+  })();
+
+  BOSS_SHEET_INFLIGHT.set(boss.id, promise);
+  return promise;
+}
 
 const STAGE_START_INDEX = {
   STAGE_1: 0,

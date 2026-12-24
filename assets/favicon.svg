@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ฝึกพิมพ์ภาษาไทย ป.6">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#4338ca"/>
+    </linearGradient>
+    <linearGradient id="centerKey" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e40af"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+  <!-- App Badge -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="14.25" fill="none" stroke="#93c5fd" stroke-opacity="0.4" stroke-width="1.5"/>
+
+  <!-- Keyboard Shadow & Body -->
+  <rect x="7" y="16" width="50" height="36" rx="8" fill="#1e1b4b" fill-opacity="0.32"/>
+  <rect x="7" y="14" width="50" height="35" rx="8" fill="#ffffff"/>
+  <rect x="7" y="45" width="50" height="4" rx="2" fill="#cbd5e1"/>
+
+  <!-- Side Keycaps (Left & Right Columns) -->
+  <g fill="#dbeafe">
+    <rect x="10.5" y="18" width="6.5" height="5.5" rx="1.5"/>
+    <rect x="47" y="18" width="6.5" height="5.5" rx="1.5"/>
+    <rect x="10.5" y="25.5" width="6.5" height="5.5" rx="1.5"/>
+    <rect x="47" y="25.5" width="6.5" height="5.5" rx="1.5"/>
+    <rect x="10.5" y="33" width="6.5" height="5.5" rx="1.5"/>
+    <rect x="47" y="33" width="6.5" height="5.5" rx="1.5"/>
+  </g>
+
+  <!-- Spacebar Row -->
+  <rect x="19" y="40.5" width="26" height="4.5" rx="2" fill="#93c5fd"/>
+  <rect x="10.5" y="40.5" width="6.5" height="4.5" rx="1.5" fill="#cbd5e1"/>
+  <rect x="47" y="40.5" width="6.5" height="4.5" rx="1.5" fill="#cbd5e1"/>
+
+  <!-- Center Hero Keycap with "ป.6" -->
+  <rect x="18.5" y="17.5" width="27" height="21" rx="4.5" fill="url(#centerKey)" stroke="#facc15" stroke-width="1.4"/>
+  <text x="32" y="33.2" text-anchor="middle" fill="#ffffff" font-family="'Noto Sans Thai', 'Sarabun', 'Segoe UI', Tahoma, sans-serif" font-size="15.5" font-weight="800">ป.6</text>
+</svg>

@@ -16,12 +16,73 @@
 | 10 | `index.html` | Student interface (PIN entry + PC Tag modal, 2-shift full-width Roster + Confirmation modal, 100vh zero-scroll Gameplay screen, Summary & 15s Auto-Logout) — 100% inline SVG icons |
 | 11 | `admin.html` | Teacher Control Panel UI (Login, Session Control & Live Monitor tab, Student Roster Manager tab, Delete Log & Delete Session confirmation modals) — 100% inline SVG icons |
 | 12 | `dashboard.html` | Research Analytics & Export UI (Login, sticky Filter bar, KPI grid, 4 Chart.js cards, Sortable table & CSV export buttons) — 100% inline SVG icons |
-| 13 | `js/boss-sprites.js` | Hybrid Retro Pixel Art SVG Monster Engine: 15 2-frame animated bosses (#1–#12 28×24 ASCII matrices + #13–#15 high-res 48×44/44×44 procedural `PixelCanvas` sprites), automatic safe-padded `viewBox`, cached run-length merged `<rect>` output |
-| 14 | `ReviewIDE.MD` | Architecture summary, verification report, and changelog |
+| 13 | `js/boss-sprites.js` | Hybrid Hi-Bit 2×2 Sprite Sheet & Pixel SVG Monster Engine: 15 bosses mapped to `assets/bosses/01_slime`..`15_kru_pae`, multi-format cached loader (`.png`/`.webp`/`.jpg`/`.jpeg`), 4-way BFS border white-BG removal (preserves internal whites), 1-pass anti-halo cleanup, tight auto-trim with `4px` safe padding, and seamless 2-frame Pixel SVG fallback |
+| 14 | `assets/bosses/README.txt` | Filename manifest (`01_slime`..`15_kru_pae`) & 2×2 pose quadrant convention (`idle`, `ready`, `attack`, `hurt`) for Hi-Bit boss sprite sheets |
+| 15 | `ReviewIDE.MD` | Architecture summary, verification report, and changelog |
 
 ---
 
-## 2. Global Boss Clipping Fix & High-Res `PixelCanvas` Bosses #13–#15 (Revision 23)
+## 2. Keyboard "ป.6" Site Logo & SVG Favicon Across All Pages (Revision 28)
+
+- **New Vector Brand Assets (`assets/favicon.svg`, `assets/logo.svg`):**
+  - Created crisp scalable vector `assets/favicon.svg` (`64×64`) and `assets/logo.svg` (`128×128`) featuring a blue-indigo rounded badge, white keyboard silhouette with side keycaps & spacebar, and a high-contrast dark-royal center keycap with golden border and bold `"ป.6"` centered text.
+- **Wired Across All 3 HTML Pages (`index.html`, `admin.html`, `dashboard.html`):**
+  - Added `<link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />` and `<link rel="apple-touch-icon" href="./assets/logo.svg" />` (GitHub Pages subpath-safe) to `<head>` on all 3 pages.
+  - Replaced placeholder header/login icons with `<img src="./assets/logo.svg" ... />` on Student PIN Entry (`index.html`), Teacher Login & Navbar (`admin.html`), and Research Dashboard Login & Navbar (`dashboard.html`).
+
+---
+
+## 3. Previous Updates (Revision 27 — Remove Visible "ไม้เรียวครูเป้" Meter While Preserving Cane-Whack Mechanic)
+
+- **UI Cleanup (`index.html`, `css/style.css`, `js/game.js`):**
+  - Removed the visible `#kru-pae-cane-meter` (`"ไม้เรียวครูเป้:"` + 5-pip indicator) from the Bottom Floating HUD stack in `index.html`, `.kru-pip` CSS rules in `css/style.css`, and `renderKruPaeCaneMeter()` / `boss-has-cane-meter` toggles in `js/game.js`.
+  - **100% Mechanic Preserved:** `state.kruPaeErrorStrikes` (5-error trigger -> `triggerKruPaeWhack('ERROR_5')`), instant English-key trigger (`triggerKruPaeWhack('WRONG_LANG')`), `soundEngine.playCaneWhack()`, `'attack'` 680ms pose, lunge + card shake + rattan cane slash SVG + `"เพียะ!..."` callout remain completely intact.
+- **Verification:** `node --check js/game.js` passed; confirmed zero leftover `kru-pae-cane` / `ไม้เรียวครูเป้` UI references and `triggerKruPaeWhack` still wired on both `ERROR_5` and `WRONG_LANG`.
+
+---
+
+## 3. Previous Updates (Revision 26 — Whole-Image White-BG Removal + Smart Gap-Aware 2×2 Sprite Slicing)
+
+- **Smart Gap-Aware 2×2 Slicer (`js/boss-sprites.js`):**
+  - Refactored `loadBossSpriteSheet()` so **whole-image 4-way BFS border white-BG removal (`removeBorderWhiteBg`) + 1-pass anti-halo edge cleanup** runs across the ENTIRE loaded 2×2 sheet FIRST before cutting, turning all gutters between poses into clean `alpha = 0` pixels while keeping internal white skulls, bones, eyes, teeth, and robes 100% opaque.
+  - Replaced rigid `width / 2` & `height / 2` cutting with `findBestGapSplit()` (scans `32%`–`68%` span for the widest pure zero-pixel gap band, falling back to minimum opaque pixel count closest to midpoint) and `computeSmart2x2Split()`, which evaluates both **Option H-First** (horizontal split then independent row verticals) and **Option V-First** (vertical split then independent column horizontals — cleanly handling asymmetric tall poses such as `05_skeleton.png`) and selects the plan with lowest `totalCut` (tie-breaker: largest `minGap`).
+  - Added defense-in-depth `removeCutEdgeIslands()` (8-neighbor BFS over `alpha > 30`): removes any tiny disconnected component (`area < maxArea * 0.05`) touching a cut-seam edge (`y <= 1`, `y >= qH - 2`, `x <= 1`, `x >= qW - 2`) before tight `2px` anti-speckle auto-trim (`computeTrimBox`).
+- **Verification:** `node --check js/boss-sprites.js` passed; Node unit tests verified synthetic asymmetric V-First (`05_skeleton`-style tall TR pose past 50% Y), H-First, cut-edge island cleanup, AND live pixel-decoded audit across all 15 real PNGs in `assets/bosses/` (`01_slime.png`–`15_kru_pae.png`).
+
+---
+
+## 3. Previous Updates (Revision 25 — Full-Bleed Z-Layered Boss Arena & Anti-Speckle Tight Auto-Trim)
+
+- **Full-Bleed 3-Layer Boss Stage (`index.html`, `css/style.css`):**
+  - Refactored `#boss-bento-card` (`position: relative; overflow: hidden`) into 3 explicit Z-layers keeping the exact same outer Bento card height and `100vh` fit on `1280x720`–`1920x1080` with ZERO vertical scroll:
+    - **Layer 1 (`.boss-stage-fullbleed`, `z-index: 10`):** Detached full-card absolute stage (`inset: 0; padding: 6px 8px 14px; pointer-events: none`) scaling both `.boss-hibit-sprite` and `.pixel-boss-svg` to `width: 100%; height: 100%; max-width: 96%; max-height: 96%; object-fit: contain; image-rendering: pixelated` with crisp drop shadow (`0 12px 18px rgba(0,0,0,0.7)`) and subtle `0px` → `-4px` idle bobbing. Removed all small height caps (`176px`/`205px`/`148px`).
+    - **Layer 2 (`.boss-vfx-layer-fullbleed`, `z-index: 20`):** Full-card combat VFX layer rendering slash arcs, damage popups, Combo-10 Ultimate lightning, KO bursts, and Kru Pae's cane-whack slash & callout directly over the giant boss.
+    - **Layer 3 (`.boss-hud-overlay`, `z-index: 30`):** Floating Top Header over a smooth top fade scrim (`rgba(2,6,23,0.78)` → `transparent`) with strong `.boss-name-shadow`, plus floating Bottom HUD Stack (Kru Pae 5-pip gauge, Combo-10 Ultimate bar, HP text + segmented HP bar, cumulative footer) over a sleek translucent bottom dark glass gradient scrim (`rgba(2,6,23,0.90)` → `rgba(2,6,23,0.68)` → `transparent`) with `bg-slate-950/55 backdrop-blur-[2px]`.
+- **Hardened Anti-Speckle Auto-Trim (`js/boss-sprites.js`, `assets/bosses/README.txt`):**
+  - Upgraded `cleanWhiteBgAndComputeTrimBox(rgbaData, w, h, pad = 2)` to require `alpha > 40` AND at least 1 opaque 8-neighbor (`alpha > 40`) when computing `[minX, minY, maxX, maxY]` so isolated 1px stray background speckles never inflate trim margins (falling back cleanly to `alpha > 20` if empty), with tight `2px` transparent safe padding.
+- **Verification:** `node --check` passed on `js/boss-sprites.js` & `js/game.js`; Node unit tests verified stray 1px speck exclusion, `pad = 2`, fallback pass, all required DOM IDs & 3 Z-layer classes in `index.html`/`css/style.css`, zero emojis, and `.github/workflows/keep-alive.yml` untouched.
+
+---
+
+## 3. Previous Updates (Revision 24 — Hi-Bit 32-Bit 2×2 Boss Sprite Sheet Engine & Live 4-Pose Combat State Machine)
+
+- **Asset Folder & Manifest (`assets/bosses/README.txt`):**
+  - Created `assets/bosses/README.txt` documenting the 15 exact expected base filenames (`01_slime` through `15_kru_pae`), multi-format support (`.png`, `.webp`, `.jpg`, `.jpeg`), and 2×2 pose layout (Top-Left `idle`, Top-Right `ready`, Bottom-Left `attack`, Bottom-Right `hurt`).
+- **Smart 2×2 Sprite Loader, Border Flood-Fill White-BG Removal & Auto-Trim (`js/boss-sprites.js`):**
+  - Mapped all 15 `BOSS_ROSTER` entries to `spriteKey` (`BOSS_SPRITE_KEYS`).
+  - Implemented `loadBossSpriteSheet(bossId)` + `getCachedBossSpriteSheet(bossId)` probing GitHub Pages subpath-safe `./assets/bosses/${spriteKey}.{png,webp,jpg,jpeg}` with session caching (both hits and misses) and in-flight promise deduplication.
+  - Implemented `cleanWhiteBgAndComputeTrimBox(rgbaData, w, h, pad = 4)`: skips flood-fill when all 4 corners are already transparent (`alpha < 20`), runs fast iterative 4-way BFS border flood-fill (`r,g,b >= 232`, saturation `<= 22`) so internal white eyes/teeth/bones/robes enclosed by dark outlines remain 100% opaque, runs a 1-pass anti-halo edge cleanup (`r,g,b >= 215`, saturation `<= 28`) on pixels touching cleared background, and auto-trims bounding boxes (`alpha > 20`) with `4px` transparent padding.
+  - Falls back cleanly to existing 2-frame Pixel SVG sprites whenever an image file is missing or unreadable, with zero broken `<img>` icons.
+- **Live 4-Pose Combat State Machine, Background Preloading & Demo Pose Tester (`js/game.js`, `css/style.css`, `index.html`):**
+  - Added `.boss-hibit-sprite` (`image-rendering: pixelated; object-fit: contain`, `max-h-[176px] md:max-h-[205px]`, `152px`/`130px` caps on `max-height: 760px` to preserve `100vh` fit with zero clipping) and `.boss-enraged-pulse` for low-HP (`<30%`) / annoyed `kru_pae`.
+  - Added `setBossPose(poseName, holdMs)` & `getDefaultBossPose()` in `js/game.js` wired to every combat trigger: Wave Spawn (`ready` 500ms), Correct Key (`hurt` 180ms), Word Complete / Combo-10 Ultimate (`hurt` 420ms), Wrong Key on `#1`–`#14` (`attack` 280ms), `kru_pae` strikes 1–4 (`ready` 240ms; enraged at strikes `>= 3`), `kru_pae` Cane Whack (`attack` 680ms), Boss KO (`hurt` locked until next boss spawns), and `<30%` HP (`ready` + enraged pulse). Silently preloads `(globalIndex + 1)` on every spawn.
+  - Added `#demo-pose-btn` (`"ทดสอบท่า: ยืน/ชาร์จ/ตี/เจ็บ"`) next to `#demo-next-boss-btn` in `?demo=1` Boss Demo bar to cycle `idle` -> `ready` -> `attack` -> `hurt` -> auto on demand.
+  - Research metrics (`PRETEST`/`PRACTICE`/`POSTTEST`), Supabase RPCs, Carryover HP Option B, Combo-10 Ultimate, Kru Pae Cane-Whack, and `.github/workflows/keep-alive.yml` remain 100% untouched.
+- **Verification:** `node --check` passed on `js/boss-sprites.js` and `js/game.js`; Node unit tests verified all 15 `spriteKey`s, BFS border white-BG removal + 100% internal white preservation + 1-pass anti-halo cleanup + transparent PNG bypass + exact trim box with `4px` padding, DOM IDs in `index.html`, and zero emojis.
+
+---
+
+## 3. Previous Updates (Revision 23 — Global Boss Clipping Fix & High-Res `PixelCanvas` Bosses #13–#15)
 
 - **Global Head / Horn / Foot Clipping Fix (`js/boss-sprites.js`, `css/style.css`, `index.html`, `js/game.js`):**
   - Updated `renderPixelBossSvg()` to apply automatic internal safe padding to every boss SVG (`viewBox="-2 -3 (w+4) (h+5)"`, `preserveAspectRatio="xMidYMid meet"`, `overflow="visible"`, `shape-rendering="crispEdges"`) with SVG memoization (`BOSS_SVG_CACHE`) so zero pixels clip across all 15 bosses (#1–#15) during idle bobbing or attack lunges.

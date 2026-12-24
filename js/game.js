@@ -23,7 +23,13 @@ import {
   setKeyboardInteractive,
 } from './keyboard.js';
 import { icon } from './icons.js';
-import { BOSS_ROSTER, getBossByGlobalIndex, renderPixelBossSvg } from './boss-sprites.js';
+import {
+  BOSS_ROSTER,
+  getBossByGlobalIndex,
+  renderPixelBossSvg,
+  loadBossSpriteSheet,
+  getCachedBossSpriteSheet,
+} from './boss-sprites.js';
 
 // Strict URL-only Teacher Touch Demo Mode isolation (?demo=1)
 const isDemoMode = new URLSearchParams(window.location.search).get('demo') === '1';
@@ -198,6 +204,8 @@ const els = {
   demoBossToggleLabel: document.getElementById('demo-boss-toggle-label'),
   demoNextBossBtn: document.getElementById('demo-next-boss-btn'),
   demoNextBossLabel: document.getElementById('demo-next-boss-label'),
+  demoPoseBtn: document.getElementById('demo-pose-btn'),
+  demoPoseLabel: document.getElementById('demo-pose-label'),
   demoRestartBtn: document.getElementById('demo-restart-btn'),
   demoSummaryBtn: document.getElementById('demo-summary-btn'),
   demoExitBtn: document.getElementById('demo-exit-btn'),
@@ -230,8 +238,6 @@ const els = {
   bossSpriteWrap: document.getElementById('boss-sprite-wrap'),
   bossVfxLayer: document.getElementById('boss-vfx-layer'),
   bossAdaptiveBadge: document.getElementById('boss-adaptive-badge'),
-  kruPaeCaneMeter: document.getElementById('kru-pae-cane-meter'),
-  kruPaeCanePips: document.getElementById('kru-pae-cane-pips'),
   bossDefeatedCounter: document.getElementById('boss-defeated-counter'),
   bossTotalCounter: document.getElementById('boss-total-counter'),
   bossTierHint: document.getElementById('boss-tier-hint'),
@@ -355,6 +361,7 @@ const state = {
   demoStageId: 'STAGE_5',
   demoBossEnabled: false,
   demoBossPreviewOffset: 0,
+  demoPoseIndex: -1,
   isBossMode: false,
   bossTargetHp: 50,
   bossStartingHp: 50,
@@ -366,12 +373,19 @@ const state = {
   bossPrevTotalDefeated: 0,
   bossDefeatedCount: 0,
   bossPeakDamage: 0,
+  bossHpPct: 100,
   ultimateCharge: 0,
   bonusUltimateDamage: 0,
   ultimatesTriggered: 0,
   kruPaeErrorStrikes: 0,
   currentBossMeta: null,
   currentBossId: null,
+  bossSpriteSheet: null,
+  bossSpriteImgEl: null,
+  bossMountToken: 0,
+  bossActivePose: 'idle',
+  bossPoseTimer: null,
+  bossPoseLocked: false,
   bossHitTimer: null,
   bossShieldTimer: null,
   bossSwapTimer: null,
@@ -1455,22 +1469,92 @@ function applyBentoBossLayout(isBossMode) {
   }
 }
 
-function renderKruPaeCaneMeter() {
-  if (!els.kruPaeCaneMeter || !els.kruPaeCanePips) return;
-  const isKruPae = state.isBossMode && state.currentBossMeta?.id === 'kru_pae';
-  els.kruPaeCaneMeter.classList.toggle('hidden', !isKruPae);
-  if (!isKruPae) return;
+const DEMO_POSE_SEQUENCE = [
+  { key: 'idle', label: 'ทดสอบท่า: ยืน' },
+  { key: 'ready', label: 'ทดสอบท่า: ชาร์จ' },
+  { key: 'attack', label: 'ทดสอบท่า: ตี' },
+  { key: 'hurt', label: 'ทดสอบท่า: เจ็บ' },
+];
 
-  const strikes = Math.max(0, Math.min(5, state.kruPaeErrorStrikes));
-  const pips = els.kruPaeCanePips.children;
-  for (let i = 0; i < pips.length; i += 1) {
-    pips[i].className = i < strikes ? 'kru-pip kru-pip-filled' : 'kru-pip';
+function getDefaultBossPose() {
+  if (isDemoMode && state.demoPoseIndex >= 0) {
+    return DEMO_POSE_SEQUENCE[state.demoPoseIndex].key;
   }
+  if (state.currentBossMeta?.id === 'kru_pae' && state.kruPaeErrorStrikes >= 3) {
+    return 'ready';
+  }
+  if (state.bossHpPct < 30) {
+    return 'ready';
+  }
+  return 'idle';
+}
+
+function applyBossPoseToDom(poseName) {
+  const validPose =
+    poseName === 'ready' || poseName === 'attack' || poseName === 'hurt' ? poseName : 'idle';
+  state.bossActivePose = validPose;
+  if (state.bossSpriteImgEl && state.bossSpriteSheet && state.bossSpriteSheet[validPose]) {
+    if (state.bossSpriteImgEl.getAttribute('data-pose') !== validPose) {
+      state.bossSpriteImgEl.src = state.bossSpriteSheet[validPose];
+      state.bossSpriteImgEl.setAttribute('data-pose', validPose);
+    }
+  }
+  if (els.bossSpriteWrap) {
+    els.bossSpriteWrap.setAttribute('data-boss-pose', validPose);
+  }
+}
+
+function setBossPose(poseName, holdMs = 0) {
+  if (!state.isBossMode) return;
+  if (state.bossPoseLocked) return;
+  if (isDemoMode && state.demoPoseIndex >= 0) {
+    applyBossPoseToDom(DEMO_POSE_SEQUENCE[state.demoPoseIndex].key);
+    return;
+  }
+
+  clearTimeout(state.bossPoseTimer);
+  state.bossPoseTimer = null;
+  applyBossPoseToDom(poseName);
+
+  if (holdMs > 0) {
+    state.bossPoseTimer = setTimeout(() => {
+      state.bossPoseTimer = null;
+      if (!state.isPlaying || !state.isBossMode || state.bossPoseLocked) return;
+      applyBossPoseToDom(getDefaultBossPose());
+    }, holdMs);
+  }
+}
+
+function syncBossEnragedState(hpPct) {
+  state.bossHpPct = hpPct;
+  const isEnraged =
+    hpPct < 30 ||
+    (state.currentBossMeta?.id === 'kru_pae' && state.kruPaeErrorStrikes >= 3);
+  els.bossSpriteWrap?.classList.toggle('boss-enraged-pulse', isEnraged);
+  if (!state.bossPoseTimer && !state.bossPoseLocked) {
+    applyBossPoseToDom(getDefaultBossPose());
+  }
+}
+
+function attachHiBitSpriteImg(sheet, bossMeta) {
+  if (!els.bossSpriteWrap || !sheet) return;
+  const initialPose = state.bossActivePose || getDefaultBossPose();
+  const img = document.createElement('img');
+  img.className = 'boss-hibit-sprite';
+  img.alt = bossMeta.nameTh;
+  img.draggable = false;
+  img.decoding = 'async';
+  img.src = sheet[initialPose] || sheet.idle;
+  img.setAttribute('data-pose', initialPose);
+  els.bossSpriteWrap.replaceChildren(img);
+  state.bossSpriteSheet = sheet;
+  state.bossSpriteImgEl = img;
 }
 
 function triggerKruPaeWhack(reason) {
   if (!state.isBossMode || state.currentBossMeta?.id !== 'kru_pae') return;
   soundEngine.playCaneWhack();
+  setBossPose('attack', 680);
 
   // 1) Lunge animation on ครูเป้'s sprite
   if (els.bossSpriteWrap) {
@@ -1518,9 +1602,15 @@ function triggerKruPaeWhack(reason) {
 
 function mountPixelBoss(boss) {
   if (!boss || !els.bossBentoCard || !els.bossSpriteWrap) return;
+  const mountToken = ++state.bossMountToken;
   const isGoldTier = Number(boss.tier) >= 2;
   const prevBossId = state.currentBossMeta?.id || null;
   state.currentBossMeta = boss;
+  state.bossPoseLocked = false;
+  clearTimeout(state.bossPoseTimer);
+  state.bossPoseTimer = null;
+  state.bossSpriteSheet = null;
+  state.bossSpriteImgEl = null;
 
   // Reset ครูเป้'s error strikes whenever spawning into or out of ครูเป้
   if (boss.id !== prevBossId) {
@@ -1535,7 +1625,6 @@ function mountPixelBoss(boss) {
   els.bossBentoCard.classList.toggle('boss-aura-celestial', boss.auraVariant === 'celestial');
   els.bossBentoCard.classList.toggle('boss-aura-hellfire', boss.auraVariant === 'hellfire');
   els.bossBentoCard.classList.toggle('boss-aura-secret', boss.auraVariant === 'secret' || boss.isSecretBoss);
-  els.bossBentoCard.classList.toggle('boss-has-cane-meter', boss.id === 'kru_pae');
 
   if (els.bossSecretBadge) {
     els.bossSecretBadge.classList.toggle('hidden', !boss.isSecretBoss);
@@ -1555,9 +1644,42 @@ function mountPixelBoss(boss) {
   if (els.bossTierHint) {
     els.bossTierHint.textContent = isGoldTier ? `ระดับโหด Tier ${boss.tier}` : `${boss.bossIndex + 1}/${BOSS_ROSTER.length}`;
   }
-  els.bossSpriteWrap.innerHTML = renderPixelBossSvg(boss.id);
+
   state.currentBossId = `${boss.id}_T${boss.tier}`;
-  renderKruPaeCaneMeter();
+
+  // Wave Spawn / New Boss Intro: show 'ready' pose for 500ms before settling to default pose
+  if (isDemoMode && state.demoPoseIndex >= 0) {
+    applyBossPoseToDom(DEMO_POSE_SEQUENCE[state.demoPoseIndex].key);
+  } else {
+    setBossPose('ready', 500);
+  }
+
+  // Use cached Hi-Bit 2x2 sprite sheet immediately when warm; otherwise show Pixel SVG fallback while loading
+  const cachedSheet = getCachedBossSpriteSheet(boss.id);
+  if (cachedSheet) {
+    attachHiBitSpriteImg(cachedSheet, boss);
+  } else {
+    els.bossSpriteWrap.innerHTML = renderPixelBossSvg(boss.id);
+    if (cachedSheet === undefined) {
+      loadBossSpriteSheet(boss.id).then((sheet) => {
+        if (
+          !sheet ||
+          state.bossMountToken !== mountToken ||
+          !state.isPlaying ||
+          !state.isBossMode
+        ) {
+          return;
+        }
+        attachHiBitSpriteImg(sheet, boss);
+      });
+    }
+  }
+
+  // Silently preload next boss in progression so wave transitions are instant with zero flicker
+  const nextBossMeta = getBossByGlobalIndex(boss.bossNumber);
+  if (nextBossMeta && nextBossMeta.id !== boss.id) {
+    loadBossSpriteSheet(nextBossMeta.id);
+  }
 }
 
 function spawnBossVfxNode(node, durationMs) {
@@ -1573,6 +1695,7 @@ function spawnBossVfxNode(node, durationMs) {
 
 function triggerBossHitVfx(isCrit = false) {
   if (!state.isBossMode) return;
+  setBossPose('hurt', 180);
 
   if (els.bossSpriteWrap) {
     els.bossSpriteWrap.classList.remove('boss-hit-flash');
@@ -1605,6 +1728,7 @@ function triggerBossHitVfx(isCrit = false) {
 
 function triggerBossWordComboVfx() {
   if (!state.isBossMode) return;
+  setBossPose('hurt', 420);
 
   // Heavy golden cross-slash SVG + radial pixel sparks
   const cross = document.createElement('div');
@@ -1635,6 +1759,10 @@ function triggerBossWordComboVfx() {
 
 function triggerBossBlockVfx() {
   if (!state.isBossMode) return;
+  // Normal bosses (#1-#14) flash 'attack' on wrong key; ครูเป้ (#15) manages ready/whack poses independently
+  if (state.currentBossMeta?.id !== 'kru_pae') {
+    setBossPose('attack', 280);
+  }
 
   if (els.bossBentoCard) {
     els.bossBentoCard.classList.remove('boss-shield-flash');
@@ -1658,6 +1786,12 @@ function triggerBossBlockVfx() {
 function triggerBossDefeatVfx(nextBoss) {
   if (!state.isBossMode) return;
   soundEngine.playBossDefeat();
+
+  // Lock sprite on 'hurt' pose during the KO burst until the next boss spawns
+  clearTimeout(state.bossPoseTimer);
+  state.bossPoseTimer = null;
+  state.bossPoseLocked = true;
+  applyBossPoseToDom('hurt');
 
   if (els.bossSpriteWrap) {
     els.bossSpriteWrap.classList.remove('boss-hit-flash', 'boss-defeat-burst');
@@ -1727,6 +1861,7 @@ function renderBossUltimateBar() {
 function triggerBossUltimateVfx() {
   if (!state.isBossMode) return;
   soundEngine.playUltimateSkill();
+  setBossPose('hurt', 420);
 
   // Stronger arena recoil + brief golden border glow on Left Bento Card
   if (els.bossBentoCard) {
@@ -1809,10 +1944,11 @@ function handleBossWrongCharChargeBreak() {
     state.kruPaeErrorStrikes += 1;
     if (state.kruPaeErrorStrikes >= 5) {
       state.kruPaeErrorStrikes = 0;
-      renderKruPaeCaneMeter();
+      syncBossEnragedState(state.bossHpPct);
       triggerKruPaeWhack('ERROR_5');
     } else {
-      renderKruPaeCaneMeter();
+      setBossPose('ready', 240);
+      syncBossEnragedState(state.bossHpPct);
     }
   }
 }
@@ -1890,11 +2026,17 @@ function updateBossArenaUI(isInitial = false) {
   els.bossDamageVal.innerHTML = `${icon('swords', 'w-3.5 h-3.5 text-amber-400')}<span>${state.bossPeakDamage}</span>`;
 
   if (isInitial) {
+    state.bossHpPct = hpPct;
     renderBossUltimateBar();
     mountPixelBoss(activeBoss);
+    syncBossEnragedState(hpPct);
   } else if (roundBossesDefeated > state.bossDefeatedCount) {
     state.bossDefeatedCount = roundBossesDefeated;
+    state.bossHpPct = hpPct;
+    els.bossSpriteWrap?.classList.toggle('boss-enraged-pulse', hpPct < 30);
     triggerBossDefeatVfx(activeBoss);
+  } else {
+    syncBossEnragedState(hpPct);
   }
 }
 
@@ -1961,20 +2103,27 @@ function startGameplay(student) {
   const isBossMode = session.mode === 'BOSS_BATTLE';
 
   state.isBossMode = isBossMode;
+  state.bossMountToken += 1;
+  state.bossPoseLocked = false;
+  state.bossSpriteSheet = null;
+  state.bossSpriteImgEl = null;
+  state.bossHpPct = 100;
+  clearTimeout(state.bossPoseTimer);
+  state.bossPoseTimer = null;
   clearTimeout(state.bossSwapTimer);
   clearTimeout(state.bossHitTimer);
   clearTimeout(state.bossShieldTimer);
   clearTimeout(state.bossUltBreakTimer);
   clearTimeout(state.bossUltGlowTimer);
   clearTimeout(state.kruPaeWhackTimer);
+  els.bossSpriteWrap?.classList.remove('boss-enraged-pulse', 'boss-hit-flash', 'boss-defeat-burst', 'kru-pae-whack-lunge');
   els.bossBentoCard?.classList.remove(
     'boss-ult-glow',
     'boss-card-whack-shake',
     'boss-aura-celestial',
     'boss-aura-hellfire',
     'boss-aura-secret',
-    'boss-tier-gold',
-    'boss-has-cane-meter'
+    'boss-tier-gold'
   );
   els.bossUltBarWrap?.classList.remove('boss-ult-break');
   if (els.bossVfxLayer) els.bossVfxLayer.innerHTML = '';
@@ -3202,14 +3351,19 @@ function renderPracticeComparisonCard(netWpm, accuracyPct) {
 function finishGameplay(actualDurationSec) {
   if (!state.isPlaying) return;
   state.isPlaying = false;
+  state.bossMountToken += 1;
+  state.bossPoseLocked = false;
   clearInterval(state.timerIntervalId);
   state.timerIntervalId = null;
+  clearTimeout(state.bossPoseTimer);
+  state.bossPoseTimer = null;
   clearTimeout(state.bossSwapTimer);
   clearTimeout(state.bossHitTimer);
   clearTimeout(state.bossShieldTimer);
   clearTimeout(state.bossUltBreakTimer);
   clearTimeout(state.bossUltGlowTimer);
   clearTimeout(state.kruPaeWhackTimer);
+  els.bossSpriteWrap?.classList.remove('boss-enraged-pulse');
   applyBentoBossLayout(false);
   state.keyboard?.clearHighlights();
   state.keyboard?.clearDemoShift();
@@ -3388,10 +3542,21 @@ function updateDemoBossToggleUI() {
     const displayIdx = (state.demoBossPreviewOffset % BOSS_ROSTER.length) + 1;
     els.demoNextBossLabel.textContent = `บอสถัดไป (${displayIdx}/${BOSS_ROSTER.length})`;
   }
+  if (els.demoPoseBtn && els.demoPoseLabel) {
+    if (state.demoPoseIndex >= 0 && DEMO_POSE_SEQUENCE[state.demoPoseIndex]) {
+      els.demoPoseLabel.textContent = DEMO_POSE_SEQUENCE[state.demoPoseIndex].label;
+      els.demoPoseBtn.className = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 border border-amber-200 text-slate-950 text-xs font-extrabold transition shrink-0';
+    } else {
+      els.demoPoseLabel.textContent = 'ทดสอบท่า: ยืน/ชาร์จ/ตี/เจ็บ';
+      els.demoPoseBtn.className = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 border border-violet-300/70 text-white text-xs font-bold transition shrink-0';
+    }
+    els.demoPoseBtn.classList.toggle('hidden', !state.demoBossEnabled);
+  }
 }
 
 function startDemoRound(stageId = state.demoStageId) {
   if (!isDemoMode) return;
+  state.demoPoseIndex = -1;
   const option = DEMO_STAGE_OPTIONS.find((opt) => opt.id === stageId) || DEMO_STAGE_OPTIONS[5];
   state.demoStageId = option.id;
   if (els.demoStageSelect) {
@@ -3590,6 +3755,21 @@ function bindEvents() {
         startDemoRound(state.demoStageId);
       }
       els.demoNextBossBtn.blur();
+    });
+  }
+
+  if (els.demoPoseBtn) {
+    els.demoPoseBtn.addEventListener('click', () => {
+      if (!isDemoMode || !state.demoBossEnabled) return;
+      // Cycle: auto (-1) -> idle (0) -> ready (1) -> attack (2) -> hurt (3) -> auto (-1)
+      state.demoPoseIndex = state.demoPoseIndex >= DEMO_POSE_SEQUENCE.length - 1 ? -1 : state.demoPoseIndex + 1;
+      updateDemoBossToggleUI();
+      if (state.isPlaying && state.isBossMode) {
+        clearTimeout(state.bossPoseTimer);
+        state.bossPoseTimer = null;
+        applyBossPoseToDom(getDefaultBossPose());
+      }
+      els.demoPoseBtn.blur();
     });
   }
 

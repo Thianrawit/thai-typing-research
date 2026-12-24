@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="โลโก้ฝึกพิมพ์ภาษาไทย ป.6">
+  <defs>
+    <linearGradient id="logoBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="55%" stop-color="#3b5bdb"/>
+      <stop offset="100%" stop-color="#4338ca"/>
+    </linearGradient>
+    <linearGradient id="kbBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#f1f5f9"/>
+    </linearGradient>
+    <linearGradient id="heroCap" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1d4ed8"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded App Emblem -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#logoBg)"/>
+  <rect x="6" y="6" width="116" height="116" rx="26" fill="none" stroke="#bfdbfe" stroke-opacity="0.38" stroke-width="2"/>
+
+  <!-- Subtle Top Highlight Glow -->
+  <ellipse cx="64" cy="24" rx="44" ry="14" fill="#ffffff" fill-opacity="0.12"/>
+
+  <!-- Keyboard Drop Shadow & 3D Base -->
+  <rect x="13" y="33" width="102" height="69" rx="15" fill="#1e1b4b" fill-opacity="0.34"/>
+  <rect x="13" y="29" width="102" height="67" rx="15" fill="url(#kbBody)"/>
+  <path d="M13 84 h102 v4 a12 12 0 0 1 -12 12 h-78 a12 12 0 0 1 -12 -12 z" fill="#cbd5e1"/>
+
+  <!-- Top Function Accent Dots -->
+  <circle cx="24" cy="37" r="2.2" fill="#38bdf8"/>
+  <circle cx="31" cy="37" r="2.2" fill="#fbbf24"/>
+  <circle cx="38" cy="37" r="2.2" fill="#34d399"/>
+
+  <!-- Left Keycaps -->
+  <g fill="#dbeafe" stroke="#bfdbfe" stroke-width="1">
+    <rect x="20" y="44" width="13" height="10" rx="3"/>
+    <rect x="20" y="57" width="13" height="10" rx="3"/>
+    <rect x="20" y="70" width="13" height="10" rx="3"/>
+  </g>
+
+  <!-- Right Keycaps -->
+  <g fill="#dbeafe" stroke="#bfdbfe" stroke-width="1">
+    <rect x="95" y="44" width="13" height="10" rx="3"/>
+    <rect x="95" y="57" width="13" height="10" rx="3"/>
+    <rect x="95" y="70" width="13" height="10" rx="3"/>
+  </g>
+
+  <!-- Bottom Modifier Keys + Spacebar -->
+  <rect x="20" y="83" width="14" height="8" rx="2.5" fill="#cbd5e1"/>
+  <rect x="38" y="83" width="52" height="8" rx="3" fill="#60a5fa"/>
+  <rect x="94" y="83" width="14" height="8" rx="2.5" fill="#cbd5e1"/>
+
+  <!-- Prominent Center Keycap ("ป.6") -->
+  <rect x="37" y="41" width="54" height="39" rx="9" fill="#0f172a" fill-opacity="0.22" transform="translate(0, 2)"/>
+  <rect x="37" y="40" width="54" height="39" rx="9" fill="url(#heroCap)" stroke="#facc15" stroke-width="2.4"/>
+  <text x="64" y="68.5" text-anchor="middle" fill="#ffffff" font-family="'Noto Sans Thai', 'Sarabun', 'Segoe UI', Tahoma, sans-serif" font-size="27" font-weight="800">ป.6</text>
+</svg>
